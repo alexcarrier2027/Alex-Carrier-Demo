@@ -1193,7 +1193,7 @@ th.col-product { text-align: center; }
     </div>
     <div class="login-body">
       <label>اسم الحساب
-        <input id="loginName" type="text" autocomplete="username" placeholder="ALEX CARRIER">
+        <input id="loginName" type="text" autocomplete="username" placeholder="فاست جروب">
       </label>
       <label for="loginPass">كلمة السر
         <span class="pass-field">
@@ -1480,13 +1480,21 @@ window.CATALOG_DEFAULT = {
     { key: 'all', label: 'كل الصلاحيات', note: 'المخزن والمسحوبات وإدارة الأسعار', perms: { stock: true, ledger: true, prices: true } }
   ];
 
+  /* الحساب الرئيسي: بيتعمل لوحده على أي جهاز جديد، بنفس بيانات الدخول اللي بيستخدمها */
   var MAIN_DEFAULT = {
     id: MAIN_ID,
-    name: 'ALEX CARRIER',
-    password: 'alexcarrier12345',
+    name: 'فاست جروب',
+    password: 'alexcarrier2027',
+    altPasswords: ['alexcarrier12345'],
+    aliases: ['فاست جروب', 'فاست جروب للتكييف', 'Fast Group', 'fastgroup', 'ALEX CARRIER'],
     main: true,
     perms: { stock: true, ledger: true, prices: true }
   };
+
+  /* الحساب الافتراضي القديم — لو لسه زي ما هو بنرقّيه لبيانات الدخول الحالية */
+  var LEGACY_MAIN = { name: 'ALEX CARRIER', password: 'alexcarrier12345' };
+
+  function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
   var data = load();
   var view = { form: false, editId: null };
@@ -1507,13 +1515,37 @@ window.CATALOG_DEFAULT = {
       var raw = localStorage.getItem(KEY);
       var parsed = raw ? JSON.parse(raw) : null;
       if (parsed && Array.isArray(parsed.accounts)) {
-        if (!parsed.accounts.some(function (account) { return account.id === MAIN_ID; })) {
-          parsed.accounts.unshift(JSON.parse(JSON.stringify(MAIN_DEFAULT)));
+        var changed = false;
+        var main = parsed.accounts.filter(function (account) { return account.id === MAIN_ID; })[0];
+        if (!main) {
+          parsed.accounts.unshift(clone(MAIN_DEFAULT));
+          changed = true;
+        } else if (upgradeMain(main)) {
+          changed = true;
+        }
+        if (changed) {
+          try { localStorage.setItem(KEY, JSON.stringify(parsed)); } catch (error) {}
         }
         return parsed;
       }
     } catch (error) {}
-    return { accounts: [JSON.parse(JSON.stringify(MAIN_DEFAULT))] };
+    return { accounts: [clone(MAIN_DEFAULT)] };
+  }
+
+  function norm(value) {
+    return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  /* الحساب الافتراضي القديم اللي محدش لمسه: بياخد بيانات الدخول الحالية، والباسورد القديم يفضل شغال */
+  function upgradeMain(account) {
+    if (!account || !account.main) return false;
+    if (norm(account.name) !== norm(LEGACY_MAIN.name)) return false;
+    if (String(account.password) !== LEGACY_MAIN.password) return false;
+    account.name = MAIN_DEFAULT.name;
+    account.password = MAIN_DEFAULT.password;
+    account.altPasswords = MAIN_DEFAULT.altPasswords.slice();
+    account.aliases = MAIN_DEFAULT.aliases.slice();
+    return true;
   }
 
   function save() {
@@ -1544,11 +1576,18 @@ window.CATALOG_DEFAULT = {
   }
 
   function byName(name) {
-    var target = String(name || '').trim().toLowerCase();
+    var target = norm(name);
     if (!target) return null;
     return data.accounts.filter(function (account) {
-      return String(account.name || '').trim().toLowerCase() === target;
+      if (norm(account.name) === target) return true;
+      return (account.aliases || []).some(function (alias) { return norm(alias) === target; });
     })[0] || null;
+  }
+
+  function passwordOk(account, pass) {
+    var given = String(pass == null ? '' : pass);
+    if (String(account.password) === given) return true;
+    return (account.altPasswords || []).some(function (alt) { return String(alt) === given; });
   }
 
   function current() { return byId(sessionId); }
@@ -1681,7 +1720,13 @@ window.CATALOG_DEFAULT = {
     var pass = document.getElementById('loginPass').value;
     var account = byName(name);
     var error = document.getElementById('loginError');
-    if (!account || String(account.password) !== String(pass)) {
+    if (!account) {
+      error.textContent = 'مفيش حساب بالاسم ده على الجهاز ده. كل جهاز ليه حساباته، والحساب الرئيسي بيبقى موجود على كل جهاز بنفس الاسم وكلمة السر.';
+      error.hidden = false;
+      return;
+    }
+    if (!passwordOk(account, pass)) {
+      error.textContent = 'كلمة السر غلط.';
       error.hidden = false;
       return;
     }
