@@ -1543,6 +1543,7 @@ window.CATALOG_DEFAULT = {
   var state = { idToken: '', refreshToken: '', email: '', name: '', ready: false };
   var directory = { accounts: [] };
   var pushTimers = {};
+  var applying = {};
   var polling = null;
 
   function api() {
@@ -1768,7 +1769,9 @@ window.CATALOG_DEFAULT = {
           if (!raw) { report[key] = 'no-data'; return; }
           var stamp = Number((doc.fields.updatedAt && doc.fields.updatedAt.stringValue) || 0);
           if (stamp && stamp <= marker(key)) { report[key] = 'up-to-date'; return; }
-          try { localStorage.setItem(key, raw); } catch (error) { report[key] = 'write-failed'; return; }
+          applying[key] = true;
+          try { localStorage.setItem(key, raw); } catch (error) { applying[key] = false; report[key] = 'write-failed'; return; }
+          applying[key] = false;
           setMarker(key, stamp || Date.now());
           changed = true;
           report[key] = 'wrote:' + raw.length;
@@ -1798,26 +1801,38 @@ window.CATALOG_DEFAULT = {
     pushTimers[key] = setTimeout(function () { pushKey(key); }, 700);
   }
 
-  /* أول مرة: لو السحابة فاضية نرفع بيانات الجهاز، ولو الجهاز فاضي ننزّل بيانات السحابة */
+  /* أول مرة على أي جهاز: بيانات الجهاز هي اللي ترفع، ومبتتكتبش عليها نسخة السحابة.
+     بنسجّل نسخة احتياطية محلية قبل أي رفع. الجهاز اللي مفيش عليه بيانات بينزّل من السحابة. */
   function bootstrap() {
     if (!signedIn()) return Promise.resolve({ ok: false });
     return loadDirectory().then(function () {
       var chain = Promise.resolve();
-      var missing = [];
+      var plan = {};
       Object.keys(KEYS).forEach(function (key) {
         chain = chain.then(function () {
           return getDoc('shop/' + KEYS[key]).then(function (doc) {
-            if (!doc) missing.push(key);
-          }).catch(function () {});
+            plan[key] = doc ? 'has-doc' : 'no-doc';
+          }).catch(function () { plan[key] = 'error'; });
         });
       });
       return chain.then(function () {
-        var pushes = missing.map(function (key) { return pushKey(key); });
-        return Promise.all(pushes);
-      }).then(function () {
-        return pull();
-      }).then(function (result) {
-        return { ok: true, changed: result.changed, seeded: missing.length };
+        var jobs = [];
+        var uploaded = [];
+        Object.keys(KEYS).forEach(function (key) {
+          var local = '';
+          try { local = localStorage.getItem(key) || ''; } catch (error) { local = ''; }
+          if (!local) return;
+          var syncedBefore = marker(key) > 0;
+          if (plan[key] === 'has-doc' && syncedBefore) return;
+          try { localStorage.setItem('demo_backup_' + key, local); } catch (error) {}
+          uploaded.push(key);
+          jobs.push(pushKey(key));
+        });
+        return Promise.all(jobs).then(function () { return uploaded; });
+      }).then(function (uploaded) {
+        return pull().then(function (result) {
+          return { ok: true, changed: result.changed, uploaded: uploaded };
+        });
       });
     });
   }
@@ -1844,7 +1859,7 @@ window.CATALOG_DEFAULT = {
     var original = localStorage.setItem.bind(localStorage);
     localStorage.setItem = function (key, value) {
       original(key, value);
-      if (KEYS[key]) schedulePush(key);
+      if (KEYS[key] && !applying[key]) schedulePush(key);
     };
   })();
 
