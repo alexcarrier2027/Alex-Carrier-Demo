@@ -1228,7 +1228,7 @@ th.col-product { text-align: center; }
       </label>
       <label for="loginPass">كلمة السر
         <span class="pass-field">
-          <input id="loginPass" type="password" autocomplete="current-password" dir="ltr" placeholder="••••••••">
+          <input id="loginPass" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" dir="ltr" placeholder="••••••••">
           <button type="button" id="passToggle" class="pass-toggle" aria-pressed="false" aria-label="إظهار كلمة السر" title="إظهار كلمة السر">
             <svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10 10 0 0 1 12 20C5 20 1 12 1 12a18.4 18.4 0 0 1 5.1-5.9M9.9 4.2A9 9 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.2 3.2m-6.7-1.1a3 3 0 1 1-4.2-4.2"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
           </button>
@@ -1788,8 +1788,13 @@ window.CATALOG_DEFAULT = {
   }
 
   function submitLogin() {
-    var name = document.getElementById('loginName').value;
-    var pass = document.getElementById('loginPass').value;
+    var nameField = document.getElementById('loginName');
+    var passField = document.getElementById('loginPass');
+    /* بنشيل المسافات الزيادة من الاسم وبنسيبه ظاهر زي ما بقى */
+    var cleanName = String(nameField.value || '').replace(/\s+/g, ' ').trim();
+    if (cleanName !== nameField.value) nameField.value = cleanName;
+    var name = cleanName;
+    var pass = passField.value;
     var account = byName(name);
     var error = document.getElementById('loginError');
     if (!account) {
@@ -1799,6 +1804,8 @@ window.CATALOG_DEFAULT = {
       return;
     }
     if (!passwordOk(account, pass)) {
+      /* بنوريه الباسورد اللي اتكتب فعلًا — ممكن يكون متعبي غلط من المتصفح */
+      setPassVisible(true);
       var names = data.accounts.map(function (item) { return item.name; });
       error.textContent = 'كلمة السر غلط. لو مش فاكرها، اضغط «نسيت كلمة السر؟» تحت وتعمل واحدة جديدة. الحسابات على الجهاز ده: ' + names.join('، ') + '.';
       error.hidden = false;
@@ -3307,7 +3314,7 @@ window.CATALOG_DEFAULT = {
   }
 
   /* ---------- نسخة الصفحة: لازم تتحدّث لو الجهاز فاتح نسخة قديمة من الكاش ---------- */
-  var BUILD = '2027-01-01-1945';
+  var BUILD = '2027-01-01-1950';
   var BUILD_KEY = 'demo_build_seen';
 
   function checkBuild() {
