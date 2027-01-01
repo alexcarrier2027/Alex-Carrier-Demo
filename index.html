@@ -1059,9 +1059,40 @@ th.col-product { text-align: center; }
 /* preset cards keep the radio beside the text (the form-grid label rule sets column) */
 .form-grid .perm-option { flex-direction: row; align-items: center; justify-content: flex-start; }
 
+/* ---------- تنبيه إن المتصفح مش بيحفظ + إعادة ضبط كلمة السر ---------- */
+.storage-banner {
+  position: sticky; top: 0; z-index: 60;
+  background: #fef3c7; color: #92400e; border-bottom: 1px solid #fcd34d;
+  font-size: 12.5px; font-weight: 800; line-height: 1.7;
+  padding: 9px 14px; text-align: center;
+}
+.link-btn {
+  display: block; margin: 10px auto 0; background: none; border: 0; padding: 2px 4px;
+  font: inherit; font-size: 12.5px; font-weight: 800; color: var(--brand);
+  text-decoration: underline; cursor: pointer;
+}
+.reset-box {
+  margin: 10px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px;
+  background: #f8fbff; display: flex; flex-direction: column; gap: 8px;
+}
+.reset-box label { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 800; }
+.reset-box input {
+  font: inherit; font-size: 14px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: #fff; color: #0f172a;
+}
+.reset-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.reset-actions .primary-btn, .reset-actions .ghost-btn { flex: 1 1 auto; }
+.reset-msg {
+  margin: 0; font-size: 12.5px; font-weight: 800; color: #047857;
+  background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 8px 10px;
+  direction: rtl; word-break: break-word;
+}
+
 </style>
 </head>
 <body>
+
+<div id="storageBanner" class="storage-banner" hidden></div>
 
 <header class="site-header">
   <div class="container header-inner">
@@ -1193,7 +1224,7 @@ th.col-product { text-align: center; }
     </div>
     <div class="login-body">
       <label>اسم الحساب
-        <input id="loginName" type="text" autocomplete="username" placeholder="Alex Carrier">
+        <input id="loginName" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Alex Carrier">
       </label>
       <label for="loginPass">كلمة السر
         <span class="pass-field">
@@ -1205,6 +1236,18 @@ th.col-product { text-align: center; }
       </label>
       <p id="loginError" class="login-error" hidden>اسم الحساب أو كلمة السر غلط.</p>
       <button type="button" id="loginSubmit" class="primary-btn">دخول</button>
+      <button type="button" id="forgotLink" class="link-btn">نسيت كلمة السر؟</button>
+      <div id="resetBox" class="reset-box" hidden>
+        <p class="hint">بيغيّر كلمة سر الحساب الرئيسي على الجهاز ده بس، ومن غير ما يلمس أي بيانات.</p>
+        <label for="resetPass">كلمة السر الجديدة
+          <input id="resetPass" type="text" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="اكتب كلمة السر الجديدة">
+        </label>
+        <div class="reset-actions">
+          <button type="button" id="resetSave" class="primary-btn">حفظ كلمة السر</button>
+          <button type="button" id="resetDefault" class="ghost-btn">خلّيها alexcarrier2027</button>
+        </div>
+        <p id="resetMsg" class="reset-msg" hidden></p>
+      </div>
       <p class="hint">الحساب الرئيسي بيدخل بكل حاجة، وبعد ما تدخل تقدر تعمل حسابات تانية بصلاحيات محددة.</p>
     </div>
   </div>
@@ -1535,7 +1578,25 @@ window.CATALOG_DEFAULT = {
   }
 
   function norm(value) {
-    return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().toLowerCase();
+    return String(value == null ? '' : value)
+      .replace(/[\u064B-\u0652\u0640\u200B-\u200F\uFEFF]/g, '')
+      .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
+      .replace(/\u0649/g, '\u064A')
+      .replace(/\u0626/g, '\u064A')
+      .replace(/\u0624/g, '\u0648')
+      .replace(/\u0629/g, '\u0647')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+  }
+
+  /* أرقام عربية أو فارسية أو مسافات خفية في كلمة السر — بنحوّلها لشكلها الإنجليزي */
+  function normPassword(value) {
+    return String(value == null ? '' : value)
+      .replace(/[\u0660-\u0669]/g, function (digit) { return String(digit.charCodeAt(0) - 0x0660); })
+      .replace(/[\u06F0-\u06F9]/g, function (digit) { return String(digit.charCodeAt(0) - 0x06F0); })
+      .replace(/[\u200B-\u200F\uFEFF\u00A0]/g, '')
+      .trim();
   }
 
   /* الحساب الافتراضي القديم اللي محدش لمسه: بياخد بيانات الدخول الحالية، والباسورد القديم يفضل شغال */
@@ -1590,9 +1651,13 @@ window.CATALOG_DEFAULT = {
   }
 
   function passwordOk(account, pass) {
-    var given = String(pass == null ? '' : pass);
-    if (String(account.password) === given) return true;
-    return (account.altPasswords || []).some(function (alt) { return String(alt) === given; });
+    var given = normPassword(pass);
+    if (!given) return false;
+    var candidates = [account.password].concat(account.altPasswords || []);
+    var hit = candidates.some(function (item) { return normPassword(item) === given; });
+    if (hit) return true;
+    /* آخر محاولة: لو الموبايل كبّر أول حرف أو غيّر حالته */
+    return candidates.some(function (item) { return normPassword(item).toLowerCase() === given.toLowerCase(); });
   }
 
   function current() { return byId(sessionId); }
@@ -1691,6 +1756,8 @@ window.CATALOG_DEFAULT = {
     if (!panel) return;
     document.getElementById('loginName').value = '';
     document.getElementById('loginPass').value = '';
+    var resetBox = document.getElementById('resetBox');
+    if (resetBox) resetBox.hidden = true;
     setPassVisible(false);
     document.getElementById('loginError').hidden = true;
     panel.hidden = false;
@@ -1726,12 +1793,14 @@ window.CATALOG_DEFAULT = {
     var account = byName(name);
     var error = document.getElementById('loginError');
     if (!account) {
-      error.textContent = 'مفيش حساب بالاسم ده على الجهاز ده. كل جهاز ليه حساباته، والحساب الرئيسي بيبقى موجود على كل جهاز بنفس الاسم وكلمة السر.';
+      var known = data.accounts.map(function (item) { return item.name; });
+      error.textContent = 'مفيش حساب بالاسم ده على الجهاز ده. الحسابات الموجودة هنا: ' + known.join('، ') + '.';
       error.hidden = false;
       return;
     }
     if (!passwordOk(account, pass)) {
-      error.textContent = 'كلمة السر غلط.';
+      var names = data.accounts.map(function (item) { return item.name; });
+      error.textContent = 'كلمة السر غلط. لو مش فاكرها، اضغط «نسيت كلمة السر؟» تحت وتعمل واحدة جديدة. الحسابات على الجهاز ده: ' + names.join('، ') + '.';
       error.hidden = false;
       return;
     }
@@ -1740,6 +1809,58 @@ window.CATALOG_DEFAULT = {
     closeLogin();
     toast('أهلاً ' + account.name);
     if (window.DEMO_OPEN_HUB) window.DEMO_OPEN_HUB();
+  }
+
+  /* ---------- نسيت كلمة السر: بتغيّر كلمة سر الحساب الرئيسي على الجهاز ده ---------- */
+  function mainAccount() {
+    return data.accounts.filter(function (account) { return account.id === MAIN_ID; })[0] || null;
+  }
+
+  function setMainPassword(value) {
+    var account = mainAccount();
+    if (!account) return false;
+    account.password = value;
+    account.altPasswords = MAIN_DEFAULT.altPasswords.slice();
+    if (!account.name) account.name = MAIN_DEFAULT.name;
+    save();
+    return true;
+  }
+
+  function showResetMessage(text) {
+    var box = document.getElementById('resetMsg');
+    if (!box) return;
+    box.textContent = text;
+    box.hidden = false;
+  }
+
+  function toggleReset() {
+    var box = document.getElementById('resetBox');
+    if (!box) return;
+    box.hidden = !box.hidden;
+    if (box.hidden) return;
+    var msg = document.getElementById('resetMsg');
+    if (msg) msg.hidden = true;
+    var account = mainAccount();
+    var nameField = document.getElementById('loginName');
+    if (nameField && !nameField.value.trim() && account) nameField.value = account.name;
+    var field = document.getElementById('resetPass');
+    if (field) { field.value = ''; field.focus(); }
+  }
+
+  function applyReset(value, useDefault) {
+    var account = mainAccount();
+    if (!account) { showResetMessage('مفيش حساب رئيسي على الجهاز ده.'); return; }
+    var next = useDefault ? MAIN_DEFAULT.password : normPassword(value);
+    if (!next) { showResetMessage('اكتب كلمة السر الجديدة الأول.'); return; }
+    setMainPassword(next);
+    var nameField = document.getElementById('loginName');
+    if (nameField) nameField.value = account.name;
+    var passField = document.getElementById('loginPass');
+    if (passField) passField.value = next;
+    var error = document.getElementById('loginError');
+    if (error) error.hidden = true;
+    showResetMessage('كلمة السر بقت: ' + next + ' — دوس «دخول». بياناتك زي ما هي.');
+    toast('اتغيرت كلمة السر.');
   }
 
   function logout() {
@@ -1959,6 +2080,23 @@ window.CATALOG_DEFAULT = {
 
     var loginButton = document.getElementById('loginSubmit');
     if (loginButton) loginButton.addEventListener('click', submitLogin);
+
+    var forgotLink = document.getElementById('forgotLink');
+    if (forgotLink) forgotLink.addEventListener('click', toggleReset);
+
+    var resetSave = document.getElementById('resetSave');
+    if (resetSave) resetSave.addEventListener('click', function () {
+      var field = document.getElementById('resetPass');
+      applyReset(field ? field.value : '', false);
+    });
+
+    var resetDefault = document.getElementById('resetDefault');
+    if (resetDefault) resetDefault.addEventListener('click', function () { applyReset('', true); });
+
+    var resetPass = document.getElementById('resetPass');
+    if (resetPass) resetPass.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') { event.preventDefault(); applyReset(resetPass.value, false); }
+    });
 
     var passToggle = document.getElementById('passToggle');
     if (passToggle) {
@@ -3168,10 +3306,48 @@ window.CATALOG_DEFAULT = {
     document.getElementById('clearBulk').addEventListener('click', clearSelection);
   }
 
+  /* ---------- نسخة الصفحة: لازم تتحدّث لو الجهاز فاتح نسخة قديمة من الكاش ---------- */
+  var BUILD = '2027-01-01-1945';
+  var BUILD_KEY = 'demo_build_seen';
+
+  function checkBuild() {
+    if (location.protocol === 'file:') return;
+    try {
+      fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (res) {
+        return res.ok ? res.json() : null;
+      }).then(function (info) {
+        if (!info || !info.build || info.build === BUILD) return;
+        var seen = '';
+        try { seen = sessionStorage.getItem(BUILD_KEY) || ''; } catch (error) {}
+        if (seen === info.build) return;
+        try { sessionStorage.setItem(BUILD_KEY, info.build); } catch (error) {}
+        location.replace(location.pathname + '?v=' + encodeURIComponent(info.build));
+      }).catch(function () {});
+    } catch (error) {}
+  }
+
+  /* المتصفحات اللي بتمنع الحفظ (زي المتصفح اللي جوه تليجرام) */
+  function storageBlocked() {
+    try {
+      localStorage.setItem('__demo_probe__', '1');
+      localStorage.removeItem('__demo_probe__');
+      return false;
+    } catch (error) { return true; }
+  }
+
+  function showStorageBanner() {
+    var el = document.getElementById('storageBanner');
+    if (!el) return;
+    el.textContent = 'المتصفح ده مش بيحفظ بيانات الموقع، فأي دخول أو تعديل هيضيع أول ما تقفل الصفحة. افتح اللينك من كروم أو سفاري عشان يشتغل عادي.';
+    el.hidden = false;
+  }
+
   /* ---------- start ---------- */
   state.data = buildState();
   bind();
   renderAll();
+  checkBuild();
+  if (storageBlocked()) showStorageBanner();
 
   window.DEMO_CATALOG = {
     products: function () { return state.data.products; },
