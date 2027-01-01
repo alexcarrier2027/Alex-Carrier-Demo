@@ -1095,6 +1095,23 @@ th.col-product { text-align: center; }
   padding: 4px 10px; margin: 2px; cursor: pointer;
 }
 .acc-pick:hover { border-color: var(--brand); }
+.acc-pass.main-pass {
+  color: #0f172a; background: #ecfdf5; border: 1px solid #a7f3d0;
+  border-radius: 8px; padding: 4px 8px; display: inline-block; font-weight: 900;
+}
+
+/* قائمة الحسابات في شاشة الدخول */
+.acc-list-title { display: block; font-size: 12px; font-weight: 900; color: #0f172a; margin: 2px 0 6px; }
+.acc-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.acc-pick {
+  display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  font: inherit; text-align: right; color: #0f172a; background: #fff;
+  border: 1px solid #d7e2ee; border-radius: 12px; padding: 6px 10px; cursor: pointer;
+}
+.acc-pick b { font-size: 12.5px; font-weight: 900; }
+.acc-pick small { font-size: 11.5px; font-weight: 800; color: var(--brand); }
+.acc-pick:hover { border-color: var(--brand); }
+.acc-list-note { display: block; font-size: 11px; color: #64748b; margin: 6px 0 0; line-height: 1.6; }
 
 </style>
 </head>
@@ -1812,15 +1829,17 @@ window.CATALOG_DEFAULT = {
     }
     var hint = document.getElementById('loginAccountsHint');
     if (!hint) return;
-    var names = data.accounts.map(function (account) { return account.name; });
-    if (names.length > 1) {
-      hint.innerHTML = 'الحسابات على الجهاز ده: ' + names.map(function (name) {
-        return '<button type="button" class="acc-pick" data-acc-pick="' + esc(name) + '">' + esc(name) + '</button>';
-      }).join(' ') + '.';
-      hint.hidden = false;
-    } else {
-      hint.hidden = true;
-    }
+    if (!data.accounts.length) { hint.hidden = true; return; }
+    hint.innerHTML =
+      '<span class="acc-list-title">الحسابات على الجهاز ده — دوس على الحساب يملّي الاسم وكلمة السر:</span>' +
+      '<span class="acc-list">' + data.accounts.map(function (account) {
+        return '<button type="button" class="acc-pick" data-acc-pick="' + esc(account.name) + '" data-acc-pass="' + esc(account.password || '') + '">' +
+          '<b>' + esc(account.name) + '</b>' +
+          '<small dir="ltr">' + esc(account.password || '') + '</small>' +
+        '</button>';
+      }).join('') + '</span>' +
+      '<span class="acc-list-note">النسخة دي تجريبية بدون سيرفر، وكل حساب محفوظ على الجهاز بكلمة السر بتاعته — عشان كده ظاهرة هنا.</span>';
+    hint.hidden = false;
   }
 
   function submitLogin() {
@@ -1968,7 +1987,8 @@ window.CATALOG_DEFAULT = {
           '<strong>' + esc(account.name) + '</strong>' +
           (account.main ? '<span class="type-chip">الحساب الرئيسي</span>' : '') +
           '<small class="acc-perms">الصلاحيات: ' + esc(permsText(account)) + '</small>' +
-          '<small class="acc-pass" dir="ltr">' + esc(account.password) + '</small>' +
+          '<small class="acc-pass' + (account.main ? ' main-pass' : '') + '" dir="ltr">' +
+            (account.main ? 'كلمة السر: ' : '') + esc(account.password) + '</small>' +
           (account.partyId
             ? '<small class="acc-party">الجهة: ' + esc(partyName(account.partyId) || 'جهة محذوفة') + '</small>'
             : (account.main ? '<small class="acc-party">الجهة: كل الجهات</small>' : '')) +
@@ -2094,7 +2114,10 @@ window.CATALOG_DEFAULT = {
       var pick = event.target.closest('[data-acc-pick]');
       if (!pick) return;
       var field = document.getElementById('loginName');
-      if (field) { field.value = pick.getAttribute('data-acc-pick'); field.focus(); }
+      var passField = document.getElementById('loginPass');
+      if (field) field.value = pick.getAttribute('data-acc-pick');
+      if (passField) passField.value = pick.getAttribute('data-acc-pass') || '';
+      if (passField) passField.focus();
     });
 
     var logoutButton = document.getElementById('hubLogout');
@@ -3290,7 +3313,7 @@ window.CATALOG_DEFAULT = {
   }
 
   /* ---------- نسخة الصفحة: لازم تتحدّث لو الجهاز فاتح نسخة قديمة من الكاش ---------- */
-  var BUILD = '2027-01-01-2010';
+  var BUILD = '2027-01-01-2030';
   var BUILD_KEY = 'demo_build_seen';
 
   function checkBuild() {
