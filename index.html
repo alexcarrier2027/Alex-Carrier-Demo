@@ -1249,7 +1249,7 @@ th.col-product { text-align: center; }
     </div>
     <div class="login-body">
       <label>اسم الحساب
-        <input id="loginName" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" list="loginAccounts" placeholder="فاست جروب">
+        <input id="loginName" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" list="loginAccounts" aria-label="اسم الحساب">
       </label>
       <datalist id="loginAccounts"></datalist>
       <label for="loginPass">كلمة السر
@@ -1786,12 +1786,18 @@ window.CATALOG_DEFAULT = {
   function openLogin() {
     var panel = document.getElementById('loginPanel');
     if (!panel) return;
-    document.getElementById('loginName').value = '';
+    var nameField = document.getElementById('loginName');
+    nameField.value = '';
     var passField = document.getElementById('loginPass');
     if (passField) passField.value = '';
     setPassVisible(false);
     document.getElementById('loginError').hidden = true;
     fillAccountList();
+    /* الخانة تفضل فاضية حتى لو المتصفح حاول يملّيها لوحده */
+    setTimeout(function () {
+      var field = document.getElementById('loginName');
+      if (field && !field.dataset.touched) field.value = '';
+    }, 200);
     panel.hidden = false;
     document.body.classList.add('modal-open');
     setTimeout(function () {
@@ -2109,6 +2115,13 @@ window.CATALOG_DEFAULT = {
         if (event.key === 'Enter') { event.preventDefault(); submitLogin(); }
       });
     });
+
+    var nameInput = document.getElementById('loginName');
+    if (nameInput) {
+      ['input', 'keydown', 'paste'].forEach(function (type) {
+        nameInput.addEventListener(type, function () { nameInput.dataset.touched = '1'; });
+      });
+    }
 
     document.addEventListener('click', function (event) {
       var pick = event.target.closest('[data-acc-pick]');
@@ -3312,7 +3325,7 @@ window.CATALOG_DEFAULT = {
   }
 
   /* ---------- نسخة الصفحة: لازم تتحدّث لو الجهاز فاتح نسخة قديمة من الكاش ---------- */
-  var BUILD = '2027-01-01-2050';
+  var BUILD = '2027-01-01-2110';
   var BUILD_KEY = 'demo_build_seen';
 
   function checkBuild() {
