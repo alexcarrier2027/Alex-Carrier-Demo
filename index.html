@@ -1868,8 +1868,8 @@ window.CATALOG_DEFAULT = {
     return loadDirectory().then(function () {
       if (directory.accounts.length) return false;
       var main = {
-        name: 'فاست جروب',
-        email: emailFor('فاست جروب'),
+        name: 'Alex Carrier',
+        email: emailFor('Alex Carrier'),
         main: true,
         perms: { stock: true, ledger: true, prices: true },
         partyId: ''
@@ -1882,7 +1882,7 @@ window.CATALOG_DEFAULT = {
       }
       return postJson(AUTH_BASE + 'signUp?key=' + CFG.apiKey, {
         email: main.email,
-        password: 'فاست 2007',
+        password: 'alex2027',
         returnSecureToken: true
       }).then(function (data) {
         state.idToken = data.idToken;
@@ -1893,7 +1893,7 @@ window.CATALOG_DEFAULT = {
         /* الحساب موجود بالفعل على السيرفر: بندخل بيه ونكتب الدليل */
         return postJson(AUTH_BASE + 'signInWithPassword?key=' + CFG.apiKey, {
           email: main.email,
-          password: 'فاست 2007',
+          password: 'alex2027',
           returnSecureToken: true
         }).then(function (data) {
           state.idToken = data.idToken;
@@ -1965,10 +1965,10 @@ window.CATALOG_DEFAULT = {
   /* الحساب الرئيسي: بيتعمل لوحده على أي جهاز جديد، بنفس بيانات الدخول اللي بيستخدمها */
   var MAIN_DEFAULT = {
     id: MAIN_ID,
-    name: 'فاست جروب',
-    password: 'فاست 2007',
-    altPasswords: ['fast2007', 'fast 2007', 'فاست2007', 'alexcarrier2027', 'alexcarrier12345'],
-    aliases: ['فاست جروب', 'فاست جروب للتكييف', 'Alex Carrier', 'ALEX CARRIER', 'Fast Group', 'fastgroup'],
+    name: 'Alex Carrier',
+    password: 'alex2027',
+    altPasswords: ['alex2027', 'alex 2027', 'Alex2027', 'ALEX2027'],
+    aliases: ['Alex Carrier', 'ALEX CARRIER', 'alex carrier', 'Alex'],
     main: true,
     perms: { stock: true, ledger: true, prices: true }
   };
