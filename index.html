@@ -726,6 +726,14 @@ main { padding: 18px 0 40px; }
   border: 1px dashed var(--line); border-radius: 14px; padding: 18px 14px; text-align: center;
   font-size: 12.5px; color: var(--muted); background: #f8fafc; margin: 0 0 16px;
 }
+.stock-filters { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.stock-filters label { flex: 1 1 150px; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; font-weight: 800; color: var(--muted); }
+.stock-filters select {
+  font: inherit; font-size: 12.5px; font-weight: 800; color: #0f172a; background: #fff;
+  border: 1px solid #d7e2ee; border-radius: 11px; padding: 9px 10px; width: 100%; min-width: 0;
+}
+.stock-filter-count { font-size: 11.5px; font-weight: 800; color: var(--muted); padding: 0 2px 10px; }
+@media (min-width: 760px) { .stock-filters label { flex: 0 1 200px; } }
 .stock-list { display: flex; flex-direction: column; gap: 10px; margin: 0 0 18px; }
 .stock-item {
   display: grid; grid-template-columns: 62px 1fr; gap: 10px; align-items: start;
@@ -3126,7 +3134,8 @@ window.CATALOG_DEFAULT = {
   ];
 
   var data = load();
-  var view = { form: false, previewParty: null, logModel: null, filter: { query: '', brand: '', hp: '' } };
+  var view = { form: false, previewParty: null, logModel: null, filter: { query: '', brand: '', hp: '' },
+    list: { brand: '', hp: '' } };
 
   /* ---------- storage ---------- */
   function load() {
@@ -3307,6 +3316,46 @@ window.CATALOG_DEFAULT = {
     };
   }
 
+  /* ---------- list filtering (الماركة / القدرة) ---------- */
+  function listOptions() {
+    var brands = [];
+    var hps = [];
+    products().forEach(function (product) {
+      if (brands.indexOf(product.brand) === -1) brands.push(product.brand);
+      if (hps.indexOf(product.hp) === -1) hps.push(product.hp);
+    });
+    hps.sort(function (a, b) { return a - b; });
+    return {
+      brands: brands.map(function (brand) {
+        return '<option value="' + esc(brand) + '"' + (view.list.brand === brand ? ' selected' : '') + '>' + esc(brand) + '</option>';
+      }).join(''),
+      hps: hps.map(function (hp) {
+        return '<option value="' + hp + '"' + (String(view.list.hp) === String(hp) ? ' selected' : '') + '>' + esc(hpText({ hp: hp })) + ' حصان</option>';
+      }).join('')
+    };
+  }
+
+  function listItems() {
+    return data.items.filter(function (item) {
+      var product = productByModel(item.model);
+      if (!product) return !view.list.brand && !view.list.hp;
+      if (view.list.brand && product.brand !== view.list.brand) return false;
+      if (view.list.hp && String(product.hp) !== String(view.list.hp)) return false;
+      return true;
+    });
+  }
+
+  function listFilters() {
+    if (!data.items.length) return '';
+    var opts = listOptions();
+    var shown = listItems().length;
+    return '<div class="stock-filters">' +
+      '<label>الماركة<select id="stockBrand"><option value="">كل الماركات</option>' + opts.brands + '</select></label>' +
+      '<label>القدرة<select id="stockHp"><option value="">كل القدرات</option>' + opts.hps + '</select></label>' +
+      '<span class="stock-filter-count">' + shown + ' من ' + data.items.length + '</span>' +
+    '</div>';
+  }
+
   /* ---------- rendering ---------- */
   function movementHtml(model) {
     var list = logsFor(model);
@@ -3334,9 +3383,13 @@ window.CATALOG_DEFAULT = {
     if (!data.items.length) {
       return '<div class="stock-empty">المخزن فاضي. اضغط «إضافة منتج» وسجل الأجهزة اللي عندك.</div>';
     }
+    var items = listItems();
+    if (!items.length) {
+      return '<div class="stock-empty">مفيش منتجات مطابقة للفلتر ده.</div>';
+    }
     if (!fullAdmin()) {
       return '<p class="hint">بصفتك حساب مخزن: بتشوف حالة التوفير بس — الكمية متظهرش.</p>' +
-        '<div class="stock-list">' + data.items.map(function (item) {
+        '<div class="stock-list">' + items.map(function (item) {
           var info = nameOf(item.model);
           return '<article class="stock-item readonly" data-model="' + esc(item.model) + '">' +
             '<div class="stock-photo">' + (info.photo
@@ -3353,7 +3406,7 @@ window.CATALOG_DEFAULT = {
           '</article>';
         }).join('') + '</div>';
     }
-    return '<div class="stock-list">' + data.items.map(function (item) {
+    return '<div class="stock-list">' + items.map(function (item) {
       var info = nameOf(item.model);
       var statuses = data.statuses.map(function (status) {
         return '<option value="' + esc(status.id) + '"' + (status.id === item.statusId ? ' selected' : '') + '>' + esc(status.label) + '</option>';
@@ -3506,7 +3559,7 @@ window.CATALOG_DEFAULT = {
       return;
     }
     if (!fullAdmin()) {
-      root.innerHTML = renderItems();
+      root.innerHTML = listFilters() + renderItems();
       return;
     }
     root.innerHTML =
@@ -3515,6 +3568,7 @@ window.CATALOG_DEFAULT = {
         '<button type="button" class="primary-btn" data-saction="new-item">+ إضافة منتج</button>' +
       '</div>' +
       (view.form ? itemForm() : '') +
+      listFilters() +
       renderItems() +
       renderStatuses() +
       renderShares();
@@ -3671,6 +3725,8 @@ window.CATALOG_DEFAULT = {
 
   document.addEventListener('change', function (event) {
     if (!event.target.closest('#stockRoot')) return;
+    if (event.target.id === 'stockBrand') { view.list.brand = event.target.value; render(); return; }
+    if (event.target.id === 'stockHp') { view.list.hp = event.target.value; render(); return; }
     if (event.target.id === 'sfBrand') { view.filter.brand = event.target.value; refreshSelects(); return; }
     if (event.target.id === 'sfHp') { view.filter.hp = event.target.value; refreshSelects(); return; }
     if (event.target.classList.contains('status-select')) {
