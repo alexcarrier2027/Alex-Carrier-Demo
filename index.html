@@ -1516,6 +1516,415 @@ window.CATALOG_DEFAULT = {
 
 </script>
 <script>
+/* المزامنة بين الأجهزة — Firebase Auth + Firestore (بدون سيرفر) */
+(function () {
+  'use strict';
+
+  var CFG = {
+    apiKey: 'AIzaSyADGiZGMkzwbiZnYWv8rd89uPudAifod88',
+    authDomain: 'alex-carrier-catalog.firebaseapp.com',
+    projectId: 'alex-carrier-catalog'
+  };
+
+  var AUTH_BASE = 'https://identitytoolkit.googleapis.com/v1/accounts:';
+  var TOKEN_URL = 'https://securetoken.googleapis.com/v1/token?key=' + CFG.apiKey;
+  var DOCS = 'https://firestore.googleapis.com/v1/projects/' + CFG.projectId + '/databases/(default)/documents';
+
+  /* مفتاح التخزين المحلي ← اسم المستند في السحابة */
+  var KEYS = {
+    'demo_catalog_v1': 'catalog',
+    'demo_stock_v1': 'stock',
+    'demo_ledger_v1': 'ledger'
+  };
+  var SESSION_KEY = 'demo_cloud_session_v1';
+  var MARK_PREFIX = 'demo_sync_at_';
+  var RELOAD_FLAG = 'demo_sync_reloaded';
+
+  var state = { idToken: '', refreshToken: '', email: '', name: '', ready: false };
+  var directory = { accounts: [] };
+  var pushTimers = {};
+  var polling = null;
+
+  function api() {
+    return window.DEMO_CATALOG || { showToast: function () {} };
+  }
+  function toast(text) { api().showToast(text); }
+
+  /* ---------- عنوان بريد لكل حساب: الاسم نفسه مش بيتحول لإيميل حقيقي ---------- */
+  function emailFor(name) {
+    var text = String(name == null ? '' : name).replace(/\s+/g, ' ').trim().toLowerCase();
+    var sum = 0;
+    for (var i = 0; i < text.length; i++) sum = (sum * 31 + text.charCodeAt(i)) % 1000000007;
+    var slug = text.replace(/[^a-z0-9]/g, '').slice(0, 18);
+    return (slug || 'acc') + '-' + sum.toString(36) + '@alexcarrier2027.app';
+  }
+
+  /* ---------- HTTP ---------- */
+  function postJson(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) {
+          var err = new Error((data && data.error && data.error.message) || ('http-' + res.status));
+          err.code = (data && data.error && data.error.message) || '';
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  function docUrl(path) { return DOCS + '/' + path; }
+
+  function getDoc(path) {
+    return fetch(docUrl(path), { headers: { Authorization: 'Bearer ' + state.idToken } })
+      .then(function (res) {
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error('firestore-read-' + res.status);
+        return res.json();
+      });
+  }
+
+  function setDoc(path, payload, mask) {
+    var body = { fields: {} };
+    Object.keys(payload).forEach(function (key) {
+      body.fields[key] = { stringValue: String(payload[key]) };
+    });
+    var url = docUrl(path);
+    var fields = mask || Object.keys(payload);
+    url += '?' + fields.map(function (name) { return 'updateMask.fieldPaths=' + encodeURIComponent(name); }).join('&');
+    return fetch(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + state.idToken },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      if (!res.ok) throw new Error('firestore-write-' + res.status);
+      return res.json();
+    });
+  }
+
+  function readField(doc) {
+    if (!doc || !doc.fields || !doc.fields.json) return null;
+    var value = doc.fields.json.stringValue;
+    if (value == null || value === '') return null;
+    return String(value);
+  }
+
+  /* ---------- الجلسة ---------- */
+  function saveSession() {
+    try {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+        idToken: state.idToken,
+        refreshToken: state.refreshToken,
+        email: state.email,
+        name: state.name
+      }));
+    } catch (error) {}
+  }
+
+  function loadSession() {
+    try {
+      var raw = sessionStorage.getItem(SESSION_KEY);
+      if (!raw) return false;
+      var parsed = JSON.parse(raw);
+      if (!parsed || !parsed.refreshToken) return false;
+      state.idToken = parsed.idToken || '';
+      state.refreshToken = parsed.refreshToken;
+      state.email = parsed.email || '';
+      state.name = parsed.name || '';
+      return true;
+    } catch (error) { return false; }
+  }
+
+  function refreshToken() {
+    if (!state.refreshToken) return Promise.reject(new Error('no-refresh-token'));
+    return postJson(TOKEN_URL, { grant_type: 'refresh_token', refresh_token: state.refreshToken })
+      .then(function (data) {
+        state.idToken = data.id_token;
+        state.refreshToken = data.refresh_token || state.refreshToken;
+        saveSession();
+        return state.idToken;
+      });
+  }
+
+  function signedIn() { return !!state.idToken; }
+
+  /* ---------- الدخول ---------- */
+  function signIn(name, password) {
+    var email = emailFor(name);
+    return postJson(AUTH_BASE + 'signInWithPassword?key=' + CFG.apiKey, {
+      email: email,
+      password: String(password == null ? '' : password),
+      returnSecureToken: true
+    }).then(function (data) {
+      state.idToken = data.idToken;
+      state.refreshToken = data.refreshToken;
+      state.email = data.email;
+      state.name = name;
+      saveSession();
+      return loadDirectory().then(function () {
+        startPolling();
+        return { ok: true, email: email };
+      });
+    }).catch(function (error) {
+      var code = String(error.code || '');
+      if (code === 'EMAIL_NOT_FOUND' || code === 'INVALID_LOGIN_CREDENTIALS' || code === 'INVALID_PASSWORD') {
+        return { ok: false, code: 'wrong' };
+      }
+      if (code === 'TOO_MANY_ATTEMPTS_TRY_LATER') return { ok: false, code: 'locked' };
+      return { ok: false, code: 'offline' };
+    });
+  }
+
+  /* ---------- إنشاء حساب ---------- */
+  function createAccount(name, password, info) {
+    var email = emailFor(name);
+    var adminToken = state.idToken;
+    var adminRefresh = state.refreshToken;
+    return postJson(AUTH_BASE + 'signUp?key=' + CFG.apiKey, {
+      email: email,
+      password: String(password == null ? '' : password),
+      returnSecureToken: true
+    }).then(function () {
+      /* رجّع جلسة الأدمن زي ما كانت */
+      state.refreshToken = adminRefresh;
+      state.idToken = adminToken;
+      return refreshToken();
+    }).then(function () {
+      return loadDirectory();
+    }).then(function () {
+      var list = directory.accounts.filter(function (item) {
+        return String(item.name).trim().toLowerCase() !== String(name).trim().toLowerCase();
+      });
+      list.push({
+        name: name,
+        email: email,
+        main: !!info.main,
+        perms: info.perms || { stock: false, ledger: true, prices: false },
+        partyId: info.partyId || ''
+      });
+      directory.accounts = list;
+      return saveDirectory();
+    }).catch(function (error) {
+      var code = String(error.code || '');
+      if (code === 'EMAIL_EXISTS') return { ok: false, code: 'exists' };
+      return { ok: false, code: 'failed' };
+    });
+  }
+
+  /* ---------- دليل الحسابات (أسماء بس، بدون كلمات سر) ---------- */
+  function loadDirectory() {
+    return fetch(docUrl('shop/catalog'), { headers: signedIn() ? { Authorization: 'Bearer ' + state.idToken } : {} })
+      .then(function (res) {
+        if (res.status === 404) { directory = { accounts: [] }; return null; }
+        if (!res.ok) throw new Error('dir-' + res.status);
+        return res.json();
+      })
+      .then(function (doc) {
+        var raw = doc && doc.fields && doc.fields.accounts && doc.fields.accounts.stringValue;
+        var data = null;
+        if (raw) { try { data = JSON.parse(raw); } catch (error) { data = null; } }
+        if (data && Array.isArray(data.accounts)) directory = data;
+        try { localStorage.setItem('demo_directory_v1', JSON.stringify(directory)); } catch (error) {}
+        return directory;
+      })
+      .catch(function () {
+        try {
+          var raw = localStorage.getItem('demo_directory_v1');
+          if (raw) directory = JSON.parse(raw);
+        } catch (error) {}
+        return directory;
+      });
+  }
+
+  function saveDirectory() {
+    return setDoc('shop/catalog', { accounts: JSON.stringify(directory) }, ['accounts']).then(function () {
+      try { localStorage.setItem('demo_directory_v1', JSON.stringify(directory)); } catch (error) {}
+      return true;
+    });
+  }
+
+  /* ---------- سحب ودفع البيانات ---------- */
+  function marker(key) {
+    try { return Number(localStorage.getItem(MARK_PREFIX + key) || 0); } catch (error) { return 0; }
+  }
+  function setMarker(key, value) {
+    try { localStorage.setItem(MARK_PREFIX + key, String(value || Date.now())); } catch (error) {}
+  }
+
+  function pull() {
+    if (!signedIn()) return Promise.resolve({ changed: false, reason: 'not-signed-in' });
+    var changed = false;
+    var chain = Promise.resolve();
+    var report = {};
+    Object.keys(KEYS).forEach(function (key) {
+      chain = chain.then(function () {
+        return getDoc('shop/' + KEYS[key]).then(function (doc) {
+          if (!doc) { report[key] = 'no-doc'; return; }
+          var raw = readField(doc);
+          if (!raw) { report[key] = 'no-data'; return; }
+          var stamp = Number((doc.fields.updatedAt && doc.fields.updatedAt.stringValue) || 0);
+          if (stamp && stamp <= marker(key)) { report[key] = 'up-to-date'; return; }
+          try { localStorage.setItem(key, raw); } catch (error) { report[key] = 'write-failed'; return; }
+          setMarker(key, stamp || Date.now());
+          changed = true;
+          report[key] = 'wrote:' + raw.length;
+        }).catch(function (error) { report[key] = 'error:' + String(error && error.message); });
+      });
+    });
+    return chain.then(function () { return { changed: changed, report: report }; });
+  }
+
+  function pushKey(key) {
+    if (!signedIn()) return Promise.resolve(false);
+    var docName = KEYS[key];
+    if (!docName) return Promise.resolve(false);
+    var raw = '';
+    try { raw = localStorage.getItem(key) || ''; } catch (error) { raw = ''; }
+    if (!raw) return Promise.resolve(false);
+    var stamp = Date.now();
+    return setDoc('shop/' + docName, { json: raw, updatedAt: String(stamp) }, ['json', 'updatedAt']).then(function () {
+      setMarker(key, stamp);
+      return true;
+    }).catch(function () { return false; });
+  }
+
+  function schedulePush(key) {
+    if (!signedIn()) return;
+    clearTimeout(pushTimers[key]);
+    pushTimers[key] = setTimeout(function () { pushKey(key); }, 700);
+  }
+
+  /* أول مرة: لو السحابة فاضية نرفع بيانات الجهاز، ولو الجهاز فاضي ننزّل بيانات السحابة */
+  function bootstrap() {
+    if (!signedIn()) return Promise.resolve({ ok: false });
+    return loadDirectory().then(function () {
+      var chain = Promise.resolve();
+      var missing = [];
+      Object.keys(KEYS).forEach(function (key) {
+        chain = chain.then(function () {
+          return getDoc('shop/' + KEYS[key]).then(function (doc) {
+            if (!doc) missing.push(key);
+          }).catch(function () {});
+        });
+      });
+      return chain.then(function () {
+        var pushes = missing.map(function (key) { return pushKey(key); });
+        return Promise.all(pushes);
+      }).then(function () {
+        return pull();
+      }).then(function (result) {
+        return { ok: true, changed: result.changed, seeded: missing.length };
+      });
+    });
+  }
+
+  /* ---------- متابعة التغييرات من الأجهزة التانية ---------- */
+  function startPolling() {
+    if (polling) return;
+    polling = setInterval(function () {
+      if (!signedIn()) return;
+      pull().then(function (result) {
+        if (!result.changed) return;
+        var flag = '';
+        try { flag = sessionStorage.getItem(RELOAD_FLAG) || ''; } catch (error) {}
+        if (flag === '1') return;
+        try { sessionStorage.setItem(RELOAD_FLAG, '1'); } catch (error) {}
+        location.reload();
+      });
+    }, 12000);
+  }
+
+  /* أي حفظ في التطبيق بيتبعت للسحابة لوحده */
+  (function hookStorage() {
+    if (typeof localStorage === 'undefined') return;
+    var original = localStorage.setItem.bind(localStorage);
+    localStorage.setItem = function (key, value) {
+      original(key, value);
+      if (KEYS[key]) schedulePush(key);
+    };
+  })();
+
+  /* أول مرة على أي جهاز: بنتأكد إن الحساب الرئيسي موجود ومكتوب في الدليل */
+  function ensureMain() {
+    return loadDirectory().then(function () {
+      if (directory.accounts.length) return false;
+      var main = {
+        name: 'فاست جروب',
+        email: emailFor('فاست جروب'),
+        main: true,
+        perms: { stock: true, ledger: true, prices: true },
+        partyId: ''
+      };
+      function writeIt() {
+        directory.accounts = [main];
+        return saveDirectory().then(function () {
+          return true;
+        });
+      }
+      return postJson(AUTH_BASE + 'signUp?key=' + CFG.apiKey, {
+        email: main.email,
+        password: 'فاست 2007',
+        returnSecureToken: true
+      }).then(function (data) {
+        state.idToken = data.idToken;
+        state.refreshToken = data.refreshToken;
+        return writeIt();
+      }).catch(function (error) {
+        if (String(error.code || '') !== 'EMAIL_EXISTS') return false;
+        /* الحساب موجود بالفعل على السيرفر: بندخل بيه ونكتب الدليل */
+        return postJson(AUTH_BASE + 'signInWithPassword?key=' + CFG.apiKey, {
+          email: main.email,
+          password: 'فاست 2007',
+          returnSecureToken: true
+        }).then(function (data) {
+          state.idToken = data.idToken;
+          state.refreshToken = data.refreshToken;
+          return writeIt();
+        }).catch(function () { return false; });
+      }).then(function (result) {
+        state.idToken = '';
+        state.refreshToken = '';
+        try { sessionStorage.removeItem(SESSION_KEY); } catch (error) {}
+        return result;
+      });
+    });
+  }
+
+  window.CLOUD = {
+    ensureMain: ensureMain,
+    config: CFG,
+    signedIn: signedIn,
+    signIn: signIn,
+    createAccount: createAccount,
+    bootstrap: bootstrap,
+    pull: pull,
+    pushKey: pushKey,
+    loadDirectory: loadDirectory,
+    directory: function () { return directory; },
+    restore: function () {
+      if (!loadSession()) return Promise.resolve(false);
+      state.ready = true;
+      return refreshToken().then(function () {
+        startPolling();
+        return loadDirectory().then(function () { return true; });
+      }).catch(function () { return false; });
+    },
+    current: function () { return { name: state.name, email: state.email }; },
+    signOut: function () {
+      state.idToken = '';
+      state.refreshToken = '';
+      try { sessionStorage.removeItem(SESSION_KEY); } catch (error) {}
+    },
+    emailFor: emailFor
+  };
+})();
+
+</script>
+<script>
 /* الحسابات والدخول — حساب رئيسي + حسابات بصلاحيات (بدون سيرفر) */
 (function () {
   'use strict';
@@ -1568,7 +1977,26 @@ window.CATALOG_DEFAULT = {
   function toast(text) { api().showToast(text); }
 
   /* ---------- storage ---------- */
+  /* الحسابات بقت جاية من السحابة: اسم وصلاحيات وجهة، من غير كلمات سر */
+  function accountsFromCloud() {
+    var dir = window.CLOUD && window.CLOUD.directory ? window.CLOUD.directory() : null;
+    if (!dir || !Array.isArray(dir.accounts) || !dir.accounts.length) return null;
+    return dir.accounts.map(function (item, index) {
+      return {
+        id: item.main ? MAIN_ID : (item.email || ('acc-cloud-' + index)),
+        name: item.name,
+        email: item.email || '',
+        main: !!item.main,
+        perms: item.perms || { stock: false, ledger: true, prices: false },
+        partyId: item.partyId || '',
+        password: ''
+      };
+    });
+  }
+
   function load() {
+    var cloudAccounts = accountsFromCloud();
+    if (cloudAccounts) return { accounts: cloudAccounts };
     try {
       var raw = localStorage.getItem(KEY);
       var parsed = raw ? JSON.parse(raw) : null;
@@ -1849,6 +2277,76 @@ window.CATALOG_DEFAULT = {
     hint.hidden = false;
   }
 
+  function finishLogin(account) {
+    var error = document.getElementById('loginError');
+    error.hidden = true;
+    var nameField = document.getElementById('loginName');
+    if (nameField) nameField.value = account.name;
+    writeSession(account.id);
+    closeLogin();
+    toast('أهلاً ' + account.name);
+    if (window.DEMO_OPEN_HUB) window.DEMO_OPEN_HUB();
+  }
+
+  function cloudLogin(name, pass) {
+    var error = document.getElementById('loginError');
+    window.CLOUD.signIn(name, pass).then(function (result) {
+      if (!result.ok) {
+        if (result.code === 'wrong') {
+          setPassVisible(true);
+          error.textContent = 'كلمة السر غلط للحساب ده.';
+          error.hidden = false;
+          return;
+        }
+        if (result.code === 'locked') {
+          error.textContent = 'محاولات كتير غلط. استنى شوية وجرب تاني.';
+          error.hidden = false;
+          return;
+        }
+        /* مفيش نت: بنكمل بالنسخة المحلية لو موجودة */
+        localLogin(name, pass);
+        return;
+      }
+      window.CLOUD.loadDirectory().then(function () {
+        var list = accountsFromCloud();
+        if (list && list.length) data.accounts = list;
+        var account = byName(name) || (list && list[0]) || null;
+        if (!account) {
+          error.textContent = 'مفيش حساب بالاسم ده.';
+          error.hidden = false;
+          return;
+        }
+        account.name = account.name || name;
+        finishLogin(account);
+        window.CLOUD.bootstrap().then(function (res) {
+          if (res && res.changed) {
+            try { sessionStorage.setItem('demo_sync_reloaded', '1'); } catch (e) {}
+            location.reload();
+          }
+        });
+      });
+    });
+  }
+
+  function localLogin(name, pass) {
+    var error = document.getElementById('loginError');
+    var account = byName(name);
+    if (!account) {
+      var known = data.accounts.map(function (item) { return item.name; });
+      error.textContent = 'مفيش حساب بالاسم ده على الجهاز ده. الحسابات الموجودة هنا: ' + known.join('، ') + '.';
+      error.hidden = false;
+      return;
+    }
+    if (!passwordOk(account, pass)) {
+      setPassVisible(true);
+      var names = data.accounts.map(function (item) { return item.name; });
+      error.textContent = 'كلمة السر غلط للحساب ده. الحسابات على الجهاز ده: ' + names.join('، ') + '.';
+      error.hidden = false;
+      return;
+    }
+    finishLogin(account);
+  }
+
   function submitLogin() {
     var nameField = document.getElementById('loginName');
     var passField = document.getElementById('loginPass');
@@ -1856,6 +2354,10 @@ window.CATALOG_DEFAULT = {
     if (cleanName !== nameField.value) nameField.value = cleanName;
     var pass = passField ? passField.value : '';
     var error = document.getElementById('loginError');
+    if (window.CLOUD && window.CLOUD.signIn && location.protocol !== 'file:') {
+      cloudLogin(cleanName, pass);
+      return;
+    }
     var matches = cleanName ? accountsByName(cleanName) : [mainAccount()].filter(Boolean);
     if (!matches.length) {
       var known = data.accounts.map(function (item) { return item.name; });
@@ -1911,8 +2413,7 @@ window.CATALOG_DEFAULT = {
       '<h4>' + (isEdit ? 'تعديل حساب' : 'حساب جديد') + '</h4>' +
       '<div class="form-grid">' +
         '<label>اسم الحساب<input type="text" id="accName" autocomplete="off" value="' + esc(isEdit ? account.name : '') + '"></label>' +
-        '<label>كلمة السر<input type="password" id="accPass" dir="ltr" autocomplete="new-password" value="" placeholder="' +
-          (isEdit ? 'اتركها فاضية لو مش عايز تغيّرها' : 'اكتب كلمة سر للحساب') + '"></label>' +
+        (isEdit ? '' : '<label>كلمة السر<input type="password" id="accPass" dir="ltr" autocomplete="new-password" value="" placeholder="اكتب كلمة سر للحساب"></label>') +
         '<div class="span2 party-bind">' +
           '<label>الجهة في المسحوبات<input type="text" id="accParty" list="accPartyList" autocomplete="off" placeholder="اختار جهة موجودة أو اكتب اسم جهة جديدة" value="' + esc(isEdit ? partyName(account.partyId) : '') + '"></label>' +
           '<datalist id="accPartyList">' + parties().map(function (party) {
@@ -2083,6 +2584,15 @@ window.CATALOG_DEFAULT = {
       view.editId = null;
       render();
       toast('اتحفظ الحساب.');
+      if (!id && window.CLOUD && window.CLOUD.createAccount && location.protocol !== 'file:') {
+        window.CLOUD.createAccount(name, pass, { perms: perms, partyId: partyId, main: false }).then(function (res) {
+          if (res && res.ok === false) {
+            toast(res.code === 'exists' ? 'الحساب موجود على السيرفر بالفعل.' : 'اتحفظ هنا بس، والسيرفر مش متاح دلوقتي.');
+            return;
+          }
+          window.CLOUD.loadDirectory().then(function () { location.reload(); });
+        });
+      }
       return;
     }
   }
@@ -2189,6 +2699,19 @@ window.CATALOG_DEFAULT = {
   };
 
   bind();
+
+  /* السحابة: بنسترجع الجلسة، ولو أول مرة بنعمل الحساب الرئيسي */
+  if (window.CLOUD && location.protocol !== 'file:') {
+    window.CLOUD.restore().then(function (restored) {
+      if (restored) return null;
+      return window.CLOUD.ensureMain();
+    }).then(function () {
+      return window.CLOUD.loadDirectory();
+    }).then(function () {
+      var list = accountsFromCloud();
+      if (list && list.length) { data.accounts = list; render(); fillAccountList(); }
+    }).catch(function () {});
+  }
 })();
 
 </script>
@@ -3325,7 +3848,7 @@ window.CATALOG_DEFAULT = {
   }
 
   /* ---------- نسخة الصفحة: لازم تتحدّث لو الجهاز فاتح نسخة قديمة من الكاش ---------- */
-  var BUILD = '2027-01-01-2110';
+  var BUILD = '2027-01-01-2200';
   var BUILD_KEY = 'demo_build_seen';
 
   function checkBuild() {
