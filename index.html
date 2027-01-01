@@ -1249,7 +1249,7 @@ th.col-product { text-align: center; }
     </div>
     <div class="login-body">
       <label>اسم الحساب
-        <input id="loginName" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" list="loginAccounts" placeholder="Alex Carrier">
+        <input id="loginName" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" list="loginAccounts" placeholder="فاست جروب">
       </label>
       <datalist id="loginAccounts"></datalist>
       <label for="loginPass">كلمة السر
@@ -1541,16 +1541,16 @@ window.CATALOG_DEFAULT = {
   /* الحساب الرئيسي: بيتعمل لوحده على أي جهاز جديد، بنفس بيانات الدخول اللي بيستخدمها */
   var MAIN_DEFAULT = {
     id: MAIN_ID,
-    name: 'Alex Carrier',
-    password: 'alexcarrier2027',
-    altPasswords: ['alexcarrier12345'],
-    aliases: ['Alex Carrier', 'ALEX CARRIER', 'فاست جروب', 'فاست جروب للتكييف', 'Fast Group', 'fastgroup'],
+    name: 'فاست جروب',
+    password: 'فاست 2007',
+    altPasswords: ['fast2007', 'fast 2007', 'فاست2007', 'alexcarrier2027', 'alexcarrier12345'],
+    aliases: ['فاست جروب', 'فاست جروب للتكييف', 'Alex Carrier', 'ALEX CARRIER', 'Fast Group', 'fastgroup'],
     main: true,
     perms: { stock: true, ledger: true, prices: true }
   };
 
   /* الأسماء اللي أي نسخة قديمة كانت بتعمل بيها الحساب الرئيسي */
-  var SEEDED_NAMES = ['ALEX CARRIER', 'فاست جروب', 'فاست جروب للتكييف'];
+  var SEEDED_NAMES = ['ALEX CARRIER', 'Alex Carrier', 'Fast Group', 'fastgroup'];
 
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
@@ -1616,8 +1616,11 @@ window.CATALOG_DEFAULT = {
     return String(value == null ? '' : value)
       .replace(/[\u0660-\u0669]/g, function (digit) { return String(digit.charCodeAt(0) - 0x0660); })
       .replace(/[\u06F0-\u06F9]/g, function (digit) { return String(digit.charCodeAt(0) - 0x06F0); })
-      .replace(/[\u200B-\u200F\uFEFF\u00A0]/g, '')
-      .trim();
+      .replace(/[\u200B-\u200F\uFEFF\u00A0\s]/g, '')
+      .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
+      .replace(/\u0649/g, '\u064A')
+      .replace(/\u0629/g, '\u0647')
+      .toLowerCase();
   }
 
   /* أي جهاز عمل الحساب الرئيسي باسم من الأسماء القديمة بيتحول لـ Alex Carrier، والبيانات زي ما هي */
@@ -1831,14 +1834,12 @@ window.CATALOG_DEFAULT = {
     if (!hint) return;
     if (!data.accounts.length) { hint.hidden = true; return; }
     hint.innerHTML =
-      '<span class="acc-list-title">الحسابات على الجهاز ده — دوس على الحساب يملّي الاسم وكلمة السر:</span>' +
+      '<span class="acc-list-title">الحسابات على الجهاز ده — دوس على الحساب يملّي الاسم:</span>' +
       '<span class="acc-list">' + data.accounts.map(function (account) {
-        return '<button type="button" class="acc-pick" data-acc-pick="' + esc(account.name) + '" data-acc-pass="' + esc(account.password || '') + '">' +
-          '<b>' + esc(account.name) + '</b>' +
-          '<small dir="ltr">' + esc(account.password || '') + '</small>' +
+        return '<button type="button" class="acc-pick" data-acc-pick="' + esc(account.name) + '">' +
+          esc(account.name) +
         '</button>';
-      }).join('') + '</span>' +
-      '<span class="acc-list-note">النسخة دي تجريبية بدون سيرفر، وكل حساب محفوظ على الجهاز بكلمة السر بتاعته — عشان كده ظاهرة هنا.</span>';
+      }).join('') + '</span>';
     hint.hidden = false;
   }
 
@@ -1904,7 +1905,8 @@ window.CATALOG_DEFAULT = {
       '<h4>' + (isEdit ? 'تعديل حساب' : 'حساب جديد') + '</h4>' +
       '<div class="form-grid">' +
         '<label>اسم الحساب<input type="text" id="accName" autocomplete="off" value="' + esc(isEdit ? account.name : '') + '"></label>' +
-        '<label>كلمة السر<input type="text" id="accPass" dir="ltr" autocomplete="off" value="' + esc(isEdit ? account.password : '') + '"></label>' +
+        '<label>كلمة السر<input type="password" id="accPass" dir="ltr" autocomplete="new-password" value="" placeholder="' +
+          (isEdit ? 'اتركها فاضية لو مش عايز تغيّرها' : 'اكتب كلمة سر للحساب') + '"></label>' +
         '<div class="span2 party-bind">' +
           '<label>الجهة في المسحوبات<input type="text" id="accParty" list="accPartyList" autocomplete="off" placeholder="اختار جهة موجودة أو اكتب اسم جهة جديدة" value="' + esc(isEdit ? partyName(account.partyId) : '') + '"></label>' +
           '<datalist id="accPartyList">' + parties().map(function (party) {
@@ -1987,8 +1989,6 @@ window.CATALOG_DEFAULT = {
           '<strong>' + esc(account.name) + '</strong>' +
           (account.main ? '<span class="type-chip">الحساب الرئيسي</span>' : '') +
           '<small class="acc-perms">الصلاحيات: ' + esc(permsText(account)) + '</small>' +
-          '<small class="acc-pass' + (account.main ? ' main-pass' : '') + '" dir="ltr">' +
-            (account.main ? 'كلمة السر: ' : '') + esc(account.password) + '</small>' +
           (account.partyId
             ? '<small class="acc-party">الجهة: ' + esc(partyName(account.partyId) || 'جهة محذوفة') + '</small>'
             : (account.main ? '<small class="acc-party">الجهة: كل الجهات</small>' : '')) +
@@ -2039,7 +2039,7 @@ window.CATALOG_DEFAULT = {
       var passField = document.getElementById('accPass');
       var pass = (passField ? passField.value : '').trim();
       if (!name) { toast('اكتب اسم الحساب.'); return; }
-      if (!pass) { toast('اكتب كلمة السر.'); return; }
+      if (!pass && !id) { toast('اكتب كلمة السر.'); return; }
       var existing = id ? byId(id) : null;
       var sameName = byName(name);
       if (sameName && (!existing || sameName.id !== existing.id)) {
@@ -2055,7 +2055,7 @@ window.CATALOG_DEFAULT = {
       partyId = match ? match.id : addParty(partyText);
       if (existing) {
         existing.name = name;
-        existing.password = pass;
+        if (pass) existing.password = pass;
         if (existing.main) { existing.perms = { stock: true, ledger: true, prices: true }; existing.partyId = ''; }
         else { existing.perms = perms; existing.partyId = partyId; }
       } else {
@@ -2116,8 +2116,7 @@ window.CATALOG_DEFAULT = {
       var field = document.getElementById('loginName');
       var passField = document.getElementById('loginPass');
       if (field) field.value = pick.getAttribute('data-acc-pick');
-      if (passField) passField.value = pick.getAttribute('data-acc-pass') || '';
-      if (passField) passField.focus();
+      if (passField) { passField.value = ''; passField.focus(); }
     });
 
     var logoutButton = document.getElementById('hubLogout');
@@ -3313,7 +3312,7 @@ window.CATALOG_DEFAULT = {
   }
 
   /* ---------- نسخة الصفحة: لازم تتحدّث لو الجهاز فاتح نسخة قديمة من الكاش ---------- */
-  var BUILD = '2027-01-01-2030';
+  var BUILD = '2027-01-01-2050';
   var BUILD_KEY = 'demo_build_seen';
 
   function checkBuild() {
