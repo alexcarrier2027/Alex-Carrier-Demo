@@ -88,12 +88,20 @@ body.modal-open { overflow: hidden; }
 .header-admin:active { transform: translateY(1px); }
 @media (max-width: 430px) {
   .header-inner { gap: 8px; padding: 9px 12px; }
-  .brand { gap: 8px; }
-  .brand-mark { width: 34px; height: 34px; border-radius: 10px; }
+  .brand { gap: 6px; }
+  .brand-mark { width: 30px; height: 30px; border-radius: 9px; }
   .brand-text strong { font-size: 14.5px; }
-  .brand-text small { font-size: 10.5px; }
-  .header-nav { gap: 7px; font-size: 11.5px; }
-  .header-wa, .header-admin { padding: 6px 8px; font-size: 11.5px; }
+  .brand-text small { font-size: 10px; }
+  .header-nav { gap: 5px; font-size: 10.5px; }
+  .header-wa, .header-admin { padding: 6px 7px; font-size: 10.5px; }
+}
+@media (max-width: 380px) {
+  .header-inner { padding: 9px 10px; gap: 6px; }
+  .brand-mark { width: 26px; height: 26px; }
+  .brand-text strong { font-size: 13.5px; }
+  .brand-text small { font-size: 9px; }
+  .header-nav { gap: 3px; font-size: 9.5px; }
+  .header-wa, .header-admin { padding: 5px 5px; font-size: 9.5px; }
 }
 
 /* admin hub */
@@ -405,6 +413,21 @@ main { padding: 18px 0 40px; }
 }
 .admin-head h2 { margin: 0; font-size: 17px; font-weight: 900; }
 .admin-head .modal-close { position: static; }
+.admin-head { flex-wrap: wrap; }
+.admin-nav {
+  order: 3; flex: 1 0 100%;
+  display: flex; flex-wrap: wrap; gap: 5px;
+  margin: 2px -2px -2px; padding: 2px;
+}
+.admin-nav::-webkit-scrollbar { display: none; }
+.admin-nav-btn {
+  flex: 0 0 auto; font: inherit; font-size: 11.5px; font-weight: 800;
+  color: var(--ink-soft); background: #fff; border: 1px solid var(--line);
+  border-radius: 999px; padding: 6px 10px; cursor: pointer; white-space: nowrap;
+}
+.admin-nav-btn:hover { border-color: var(--brand); color: var(--brand); }
+.admin-nav-btn.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+.admin-nav-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 
 .admin-body { padding: 14px 16px 20px; }
 .admin-body h3 { margin: 0 0 8px; font-size: 14px; font-weight: 900; }
@@ -965,7 +988,7 @@ th.col-product { text-align: center; }
       </span>
       <span class="brand-text">
         <strong id="companyName">اريكس كاريير</strong>
-        <small>تكييفات كاريير وميديا</small>
+        <small>وكيل كاريير وميديا في الإسكندرية</small>
       </span>
     </div>
     <nav class="header-nav">
@@ -1616,6 +1639,8 @@ window.CATALOG_DEFAULT = {
     render();
     document.getElementById('accountsPanel').hidden = false;
     document.body.classList.add('modal-open');
+    if (window.DEMO_REFRESH_ADMIN_NAV) window.DEMO_REFRESH_ADMIN_NAV();
+    if (window.DEMO_SET_ADMIN_ACTIVE) window.DEMO_SET_ADMIN_ACTIVE('accounts');
   }
 
   function handle(action, el) {
@@ -2238,9 +2263,97 @@ window.CATALOG_DEFAULT = {
     }
     document.getElementById('hubPanel').hidden = false;
     document.body.classList.add('modal-open');
+    refreshAdminNav();
+    setActiveNav('');
   }
 
   window.DEMO_OPEN_HUB = openHub;
+
+  /* ---------- admin section nav ---------- */
+  var ADMIN_SECTIONS = [
+    { key: 'stock', label: 'المخزن', panel: 'stockPanel', perm: 'stock' },
+    { key: 'ledger', label: 'المسحوبات', panel: 'ledgerPanel', perm: 'ledger', tab: 'tab-parties' },
+    { key: 'payments', label: 'المدفوعات', panel: 'ledgerPanel', perm: 'ledger', tab: 'tab-payments' },
+    { key: 'accounts', label: 'الحسابات', panel: 'accountsPanel', main: true },
+    { key: 'prices', label: 'إدارة الأسعار', panel: 'adminPanel', perm: 'prices' }
+  ];
+  var ADMIN_PANELS = ['hubPanel', 'adminPanel', 'ledgerPanel', 'stockPanel', 'accountsPanel'];
+
+  function sectionAllowed(section) {
+    var auth = window.AUTH;
+    if (!auth) return true;
+    if (section.main) return auth.isMain();
+    return auth.can(section.perm);
+  }
+
+  function refreshAdminNav() {
+    var html = ADMIN_SECTIONS.filter(sectionAllowed).map(function (section) {
+      return '<button type="button" class="admin-nav-btn" data-nav="' + section.key + '">' + section.label + '</button>';
+    }).join('');
+    ADMIN_PANELS.forEach(function (id) {
+      var panel = document.getElementById(id);
+      if (!panel) return;
+      var head = panel.querySelector('.admin-head');
+      if (!head) return;
+      var nav = head.querySelector('.admin-nav');
+      if (!nav) {
+        nav = document.createElement('nav');
+        nav.className = 'admin-nav';
+        nav.setAttribute('aria-label', 'أقسام الأدمن');
+        head.appendChild(nav);
+      }
+      nav.innerHTML = html;
+    });
+  }
+
+  function setActiveNav(key) {
+    document.querySelectorAll('.admin-nav-btn').forEach(function (btn) {
+      var on = btn.getAttribute('data-nav') === key;
+      btn.classList.toggle('active', on);
+      if (on) btn.setAttribute('aria-current', 'true');
+      else btn.removeAttribute('aria-current');
+    });
+  }
+
+  function closeAdminPanels() {
+    ADMIN_PANELS.forEach(function (id) {
+      var panel = document.getElementById(id);
+      if (panel) panel.hidden = true;
+    });
+  }
+
+  function goToSection(key) {
+    var section = ADMIN_SECTIONS.filter(function (item) { return item.key === key; })[0];
+    if (!section || !sectionAllowed(section)) return;
+    closeAdminPanels();
+    document.body.classList.add('modal-open');
+    if (key === 'prices') {
+      openAdmin();
+    } else if (key === 'stock') {
+      document.getElementById('stockPanel').hidden = false;
+      if (window.renderStock) window.renderStock();
+    } else if (key === 'ledger' || key === 'payments') {
+      document.getElementById('ledgerPanel').hidden = false;
+      if (window.renderLedger) window.renderLedger();
+      var tab = document.querySelector('#ledgerPanel [data-action="' + section.tab + '"]');
+      if (tab) tab.click();
+    } else if (key === 'accounts') {
+      if (window.AUTH) window.AUTH.openAccounts();
+    }
+    refreshAdminNav();
+    setActiveNav(key);
+  }
+
+  window.DEMO_OPEN_SECTION = goToSection;
+  window.DEMO_REFRESH_ADMIN_NAV = refreshAdminNav;
+  window.DEMO_SET_ADMIN_ACTIVE = setActiveNav;
+
+  document.addEventListener('click', function (event) {
+    var navBtn = event.target.closest('.admin-nav-btn[data-nav]');
+    if (navBtn) { goToSection(navBtn.getAttribute('data-nav')); return; }
+    var ledgerTab = event.target.closest('#ledgerPanel [data-action="tab-parties"], #ledgerPanel [data-action="tab-payments"]');
+    if (ledgerTab) setActiveNav(ledgerTab.getAttribute('data-action') === 'tab-payments' ? 'payments' : 'ledger');
+  });
 
   function openAdmin() {
     document.getElementById('cfgWhatsapp').value = state.data.config.whatsapp;
@@ -2253,6 +2366,7 @@ window.CATALOG_DEFAULT = {
     document.getElementById('adminStatus').textContent = '';
     document.getElementById('adminPanel').hidden = false;
     document.body.classList.add('modal-open');
+    refreshAdminNav();
   }
 
   function productByModel(model) {
@@ -2729,6 +2843,8 @@ window.CATALOG_DEFAULT = {
       closeModal('hub');
       document.getElementById('stockPanel').hidden = false;
       document.body.classList.add('modal-open');
+      refreshAdminNav();
+      setActiveNav('stock');
       if (window.renderStock) window.renderStock();
     });
 
@@ -2736,6 +2852,8 @@ window.CATALOG_DEFAULT = {
       closeModal('hub');
       document.getElementById('ledgerPanel').hidden = false;
       document.body.classList.add('modal-open');
+      refreshAdminNav();
+      setActiveNav('ledger');
       if (window.renderLedger) window.renderLedger();
     });
 
