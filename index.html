@@ -399,7 +399,7 @@ main { padding: 18px 0 40px; }
 /* ---------- admin ---------- */
 .admin-card { max-width: 860px; max-height: 94vh; padding: 0; }
 
-/* admin screens take the whole window, not just the bottom strip */
+/* admin screens: full screen on phones, a centred panel on laptop and desktop */
 #hubPanel, #adminPanel, #ledgerPanel, #stockPanel, #accountsPanel { align-items: stretch; }
 #hubPanel .modal-card, #adminPanel .modal-card, #ledgerPanel .modal-card,
 #stockPanel .modal-card, #accountsPanel .modal-card {
@@ -408,13 +408,34 @@ main { padding: 18px 0 40px; }
 }
 #hubPanel .admin-body, #adminPanel .admin-body, #ledgerPanel .admin-body,
 #stockPanel .admin-body, #accountsPanel .admin-body,
-#hubPanel .hub-body { flex: 1 1 auto; overflow-y: auto; width: 100%; max-width: 1400px; margin: 0 auto; }
-#hubPanel .backup-box { width: 100%; max-width: 1400px; margin: 4px auto 18px; }
-@media (min-width: 900px) {
-  #hubPanel .hub-body { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 12px; padding: 18px 24px; }
-  #hubPanel .hub-account { padding: 14px 24px 0; }
-  #hubPanel .backup-box { margin: 12px auto 18px; max-width: 1352px; }
-  #adminPanel .admin-body, #ledgerPanel .admin-body, #stockPanel .admin-body, #accountsPanel .admin-body { padding: 18px 24px 28px; }
+#hubPanel .hub-body { flex: 1 1 auto; overflow-y: auto; width: 100%; }
+#hubPanel .backup-box { width: 100%; margin: 4px auto 18px; }
+
+/* laptop / desktop: a small centred panel, a bit above the middle */
+@media (min-width: 760px) {
+  #hubPanel, #adminPanel, #ledgerPanel, #stockPanel, #accountsPanel { align-items: center; padding-bottom: 8vh; }
+  #hubPanel .modal-card, #adminPanel .modal-card, #ledgerPanel .modal-card,
+  #stockPanel .modal-card, #accountsPanel .modal-card {
+    width: min(860px, 94vw); max-width: 860px; height: auto;
+    max-height: clamp(300px, 46vh, 540px);
+    border-radius: 22px; overflow-y: auto; display: block;
+  }
+  #hubPanel .admin-body, #adminPanel .admin-body, #ledgerPanel .admin-body,
+  #stockPanel .admin-body, #accountsPanel .admin-body,
+  #hubPanel .hub-body { flex: 0 0 auto; overflow: visible; }
+  #hubPanel .hub-body { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 6px; padding: 8px 18px 10px; }
+  #hubPanel .hub-account { padding: 6px 18px 0; }
+  #hubPanel .hub-btn { padding: 8px 10px; }
+  #hubPanel .hub-btn strong { font-size: 13.5px; }
+  #hubPanel .hub-btn small { font-size: 11.5px; }
+  #hubPanel .backup-box { display: flex; align-items: center; gap: 10px; margin: 0 18px 12px; padding: 8px 12px; }
+  #hubPanel .backup-note { margin: 0; flex: 1 1 auto; font-size: 11px; }
+  #hubPanel .backup-actions { flex: 0 0 auto; flex-wrap: nowrap; }
+  /* title and the section strip on one row */
+  #hubPanel .admin-head, #adminPanel .admin-head, #ledgerPanel .admin-head,
+  #stockPanel .admin-head, #accountsPanel .admin-head { padding: 10px 18px; flex-wrap: nowrap; }
+  #hubPanel .admin-nav, #adminPanel .admin-nav, #ledgerPanel .admin-nav,
+  #stockPanel .admin-nav, #accountsPanel .admin-nav { order: 2; flex: 0 1 auto; margin: 0; }
 }
 #importPanel { align-items: center; }
 #importPanel .modal-card { border-radius: 22px; max-height: 88vh; }
@@ -1567,6 +1588,22 @@ window.CATALOG_DEFAULT = {
     return party.id;
   }
 
+  /* ---------- كل حساب ليه جهة في المسحوبات ---------- */
+  /* حسابات اتعملت قبل كده من غير جهة: بنكمّل جهتها باسم الحساب */
+  function reconcileParties() {
+    var changed = false;
+    data.accounts.forEach(function (account) {
+      if (account.main || account.partyId) return;
+      var name = String(account.name || '').trim();
+      if (!name) return;
+      account.partyId = addParty(name);
+      changed = true;
+    });
+    if (changed) save();
+  }
+
+  reconcileParties();
+
   /* ---------- login ---------- */
   function openLogin() {
     var panel = document.getElementById('loginPanel');
@@ -1651,11 +1688,11 @@ window.CATALOG_DEFAULT = {
         '<label>اسم الحساب<input type="text" id="accName" autocomplete="off" value="' + esc(isEdit ? account.name : '') + '"></label>' +
         '<label>كلمة السر<input type="text" id="accPass" dir="ltr" autocomplete="off" value="' + esc(isEdit ? account.password : '') + '"></label>' +
         '<div class="span2 party-bind">' +
-          '<label>الجهة — لو الحساب ده بتاع المسحوبات<input type="text" id="accParty" list="accPartyList" autocomplete="off" placeholder="اختار جهة موجودة أو اكتب اسم جهة جديدة" value="' + esc(isEdit ? partyName(account.partyId) : '') + '"></label>' +
+          '<label>الجهة في المسحوبات<input type="text" id="accParty" list="accPartyList" autocomplete="off" placeholder="اختار جهة موجودة أو اكتب اسم جهة جديدة" value="' + esc(isEdit ? partyName(account.partyId) : '') + '"></label>' +
           '<datalist id="accPartyList">' + parties().map(function (party) {
             return '<option value="' + esc(party.name) + '"></option>';
           }).join('') + '</datalist>' +
-          '<span class="hint">لو ربطت الحساب بجهة، الحساب ده هيشوف مسحوبات الجهة دي ومدفوعاتها بس. سيبها فاضية لو الحساب مش بتاع المسحوبات.</span>' +
+          '<span class="hint">كل حساب ليه جهة في المسحوبات. لو سبتها فاضية بتتسجل جهة بنفس اسم الحساب، وتقدر تغيّرها من هنا. الحساب المرتبط بجهة بيشوف مسحوبات الجهة دي ومدفوعاتها بس.</span>' +
         '</div>' +
         '<div class="span2 perm-choice-box">' +
           '<span class="perms-title">نوع الحساب — اختار المخزن لوحده، أو المسحوبات لوحدها، أو الاتنين مع بعض</span>' +
@@ -1792,11 +1829,10 @@ window.CATALOG_DEFAULT = {
       var perms = readPermChecks();
       var partyField = document.getElementById('accParty');
       var partyText = (partyField && partyField.value ? partyField.value : '').trim();
+      if (!partyText) partyText = name;
       var partyId = '';
-      if (partyText && perms.ledger) {
-        var match = parties().filter(function (party) { return party.name === partyText; })[0];
-        partyId = match ? match.id : addParty(partyText);
-      }
+      var match = parties().filter(function (party) { return party.name === partyText; })[0];
+      partyId = match ? match.id : addParty(partyText);
       if (existing) {
         existing.name = name;
         existing.password = pass;
