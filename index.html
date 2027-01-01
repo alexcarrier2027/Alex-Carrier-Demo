@@ -1193,7 +1193,7 @@ th.col-product { text-align: center; }
     </div>
     <div class="login-body">
       <label>اسم الحساب
-        <input id="loginName" type="text" autocomplete="username" placeholder="فاست جروب">
+        <input id="loginName" type="text" autocomplete="username" placeholder="Alex Carrier">
       </label>
       <label for="loginPass">كلمة السر
         <span class="pass-field">
@@ -1483,16 +1483,18 @@ window.CATALOG_DEFAULT = {
   /* الحساب الرئيسي: بيتعمل لوحده على أي جهاز جديد، بنفس بيانات الدخول اللي بيستخدمها */
   var MAIN_DEFAULT = {
     id: MAIN_ID,
-    name: 'فاست جروب',
+    name: 'Alex Carrier',
     password: 'alexcarrier2027',
     altPasswords: ['alexcarrier12345'],
-    aliases: ['فاست جروب', 'فاست جروب للتكييف', 'Fast Group', 'fastgroup', 'ALEX CARRIER'],
+    aliases: ['Alex Carrier', 'ALEX CARRIER', 'فاست جروب', 'فاست جروب للتكييف', 'Fast Group', 'fastgroup'],
     main: true,
     perms: { stock: true, ledger: true, prices: true }
   };
 
-  /* الحساب الافتراضي القديم — لو لسه زي ما هو بنرقّيه لبيانات الدخول الحالية */
+  /* أسماء قديمة للحساب الرئيسي — بنرقّيها لبيانات الدخول الحالية */
   var LEGACY_MAIN = { name: 'ALEX CARRIER', password: 'alexcarrier12345' };
+  var SEEDED_NAMES = ['فاست جروب', 'فاست جروب للتكييف'];
+  var SEEDED_PASSWORD = 'alexcarrier2027';
 
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
@@ -1539,8 +1541,11 @@ window.CATALOG_DEFAULT = {
   /* الحساب الافتراضي القديم اللي محدش لمسه: بياخد بيانات الدخول الحالية، والباسورد القديم يفضل شغال */
   function upgradeMain(account) {
     if (!account || !account.main) return false;
-    if (norm(account.name) !== norm(LEGACY_MAIN.name)) return false;
-    if (String(account.password) !== LEGACY_MAIN.password) return false;
+    var name = norm(account.name);
+    var pass = String(account.password);
+    var legacyDefault = name === norm(LEGACY_MAIN.name) && pass === LEGACY_MAIN.password;
+    var seededArabic = SEEDED_NAMES.some(function (item) { return norm(item) === name; }) && pass === SEEDED_PASSWORD;
+    if (!legacyDefault && !seededArabic) return false;
     account.name = MAIN_DEFAULT.name;
     account.password = MAIN_DEFAULT.password;
     account.altPasswords = MAIN_DEFAULT.altPasswords.slice();
