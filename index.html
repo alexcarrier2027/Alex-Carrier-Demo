@@ -429,6 +429,8 @@ main { padding: 18px 0 40px; }
 .admin-nav-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 
 /* backup / restore */
+.acc-party { font-size: 11px; font-weight: 800; color: var(--brand); }
+.party-bind label { width: 100%; }
 .backup-box { margin: 4px 16px 18px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 14px; background: #f8fafc; }
 .backup-note { margin: 0 0 10px; font-size: 11.5px; line-height: 1.6; color: var(--muted); }
 .backup-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -1502,6 +1504,49 @@ window.CATALOG_DEFAULT = {
     return 'acc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
   }
 
+  /* ---------- جهات المسحوبات (بتتقرأ من مخزن المسحوبات نفسه) ---------- */
+  var LEDGER_KEY = 'demo_ledger_v1';
+
+  function ledgerStore() {
+    try {
+      var raw = localStorage.getItem(LEDGER_KEY);
+      var parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && Array.isArray(parsed.parties) && Array.isArray(parsed.entries)) return parsed;
+    } catch (error) {}
+    return { parties: [], entries: [] };
+  }
+
+  function parties() {
+    return ledgerStore().parties.slice().sort(function (a, b) {
+      return String(a.name || '').localeCompare(String(b.name || ''), 'ar');
+    });
+  }
+
+  function partyName(id) {
+    if (!id) return '';
+    var found = parties().filter(function (party) { return party.id === id; })[0];
+    return found ? found.name : '';
+  }
+
+  function addParty(name) {
+    var store = ledgerStore();
+    var existing = store.parties.filter(function (party) {
+      return String(party.name || '').trim() === name;
+    })[0];
+    if (existing) return existing.id;
+    var party = {
+      id: 'party-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7),
+      name: name,
+      type: 'customer',
+      phone: '',
+      perms: { stock: false, ledger: true, prices: false }
+    };
+    store.parties.push(party);
+    try { localStorage.setItem(LEDGER_KEY, JSON.stringify(store)); } catch (error) {}
+    if (window.LEDGER_RELOAD) window.LEDGER_RELOAD();
+    return party.id;
+  }
+
   /* ---------- login ---------- */
   function openLogin() {
     var panel = document.getElementById('loginPanel');
@@ -1585,6 +1630,13 @@ window.CATALOG_DEFAULT = {
       '<div class="form-grid">' +
         '<label>اسم الحساب<input type="text" id="accName" autocomplete="off" value="' + esc(isEdit ? account.name : '') + '"></label>' +
         '<label>كلمة السر<input type="text" id="accPass" dir="ltr" autocomplete="off" value="' + esc(isEdit ? account.password : '') + '"></label>' +
+        '<div class="span2 party-bind">' +
+          '<label>الجهة — لو الحساب ده بتاع المسحوبات<input type="text" id="accParty" list="accPartyList" autocomplete="off" placeholder="اختار جهة موجودة أو اكتب اسم جهة جديدة" value="' + esc(isEdit ? partyName(account.partyId) : '') + '"></label>' +
+          '<datalist id="accPartyList">' + parties().map(function (party) {
+            return '<option value="' + esc(party.name) + '"></option>';
+          }).join('') + '</datalist>' +
+          '<span class="hint">لو ربطت الحساب بجهة، الحساب ده هيشوف مسحوبات الجهة دي ومدفوعاتها بس. سيبها فاضية لو الحساب مش بتاع المسحوبات.</span>' +
+        '</div>' +
         '<div class="span2 perm-choice-box">' +
           '<span class="perms-title">نوع الحساب — اختار المخزن لوحده، أو المسحوبات لوحدها، أو الاتنين مع بعض</span>' +
           '<div class="perm-choice">' + PRESETS.map(function (preset) {
@@ -1660,6 +1712,9 @@ window.CATALOG_DEFAULT = {
           '<strong>' + esc(account.name) + '</strong>' +
           (account.main ? '<span class="type-chip">الحساب الرئيسي</span>' : '') +
           '<small class="acc-perms">الصلاحيات: ' + esc(permsText(account)) + '</small>' +
+          (account.partyId
+            ? '<small class="acc-party">الجهة: ' + esc(partyName(account.partyId) || 'جهة محذوفة') + '</small>'
+            : (account.main ? '<small class="acc-party">الجهة: كل الجهات</small>' : '')) +
           '<small class="acc-pass" dir="ltr">' + esc(account.password) + '</small>' +
         '</div>' +
         '<div class="acc-actions">' +
@@ -1715,11 +1770,18 @@ window.CATALOG_DEFAULT = {
         return;
       }
       var perms = readPermChecks();
+      var partyField = document.getElementById('accParty');
+      var partyText = (partyField && partyField.value ? partyField.value : '').trim();
+      var partyId = '';
+      if (partyText && perms.ledger) {
+        var match = parties().filter(function (party) { return party.name === partyText; })[0];
+        partyId = match ? match.id : addParty(partyText);
+      }
       if (existing) {
         existing.name = name;
         existing.password = pass;
-        if (existing.main) existing.perms = { stock: true, ledger: true, prices: true };
-        else existing.perms = perms;
+        if (existing.main) { existing.perms = { stock: true, ledger: true, prices: true }; existing.partyId = ''; }
+        else { existing.perms = perms; existing.partyId = partyId; }
       } else {
         if (!perms.stock && !perms.ledger && !perms.prices) {
           toast('اختار صلاحية واحدة على الأقل.');
@@ -1730,7 +1792,8 @@ window.CATALOG_DEFAULT = {
           name: name,
           password: pass,
           main: false,
-          perms: perms
+          perms: perms,
+          partyId: partyId
         });
       }
       save();
@@ -1820,6 +1883,8 @@ window.CATALOG_DEFAULT = {
     openLogin: openLogin,
     closeLogin: closeLogin,
     openAccounts: openAccounts,
+    partyId: function () { var account = current(); return account && !account.main ? (account.partyId || '') : ''; },
+    partyName: partyName,
     logout: logout,
     render: render
   };
@@ -2325,6 +2390,7 @@ window.CATALOG_DEFAULT = {
     var auth = window.AUTH;
     if (!auth) return true;
     if (section.main) return auth.isMain();
+    if (section.key === 'payments' && auth.partyId && auth.partyId()) return false;
     return auth.can(section.perm);
   }
 
@@ -3963,18 +4029,20 @@ window.CATALOG_DEFAULT = {
         '<td class="st-detail">' + detail + '</td>' +
         '<td class="st-amount">' + (entry.type === 'payment' ? '−' : '') + money(amount) + '</td>' +
         '<td class="st-balance">' + money(running) + '</td>' +
-        '<td class="st-del"><button type="button" class="del-btn" data-action="del-entry" data-id="' + esc(entry.id) + '" aria-label="حذف">✕</button></td>' +
+        '<td class="st-del">' + (scopedPartyId() ? '' : '<button type="button" class="del-btn" data-action="del-entry" data-id="' + esc(entry.id) + '" aria-label="حذف">✕</button>') + '</td>' +
       '</tr>';
     }).join('');
 
+    var scoped = !!scopedPartyId();
     var html = '<div class="ledger-head">' +
-      '<button type="button" class="ghost-btn small" data-action="back">→ كل الجهات</button>' +
-      '<div class="party-actions">' +
-        '<button type="button" class="primary-btn" data-action="new-withdrawal">+ مسحوبة</button>' +
-        '<button type="button" class="wa-btn" data-action="new-payment">+ دفعة</button>' +
-        '<button type="button" class="ghost-btn small" data-action="edit-party">تعديل</button>' +
-        '<button type="button" class="ghost-btn small danger" data-action="del-party">حذف الجهة</button>' +
-      '</div>' +
+      (scoped ? '<div class="party-actions"></div>' :
+        '<button type="button" class="ghost-btn small" data-action="back">→ كل الجهات</button>' +
+        '<div class="party-actions">' +
+          '<button type="button" class="primary-btn" data-action="new-withdrawal">+ مسحوبة</button>' +
+          '<button type="button" class="wa-btn" data-action="new-payment">+ دفعة</button>' +
+          '<button type="button" class="ghost-btn small" data-action="edit-party">تعديل</button>' +
+          '<button type="button" class="ghost-btn small danger" data-action="del-party">حذف الجهة</button>' +
+        '</div>') +
     '</div>' +
     '<div class="party-card">' +
       '<div class="party-head">' +
@@ -4043,12 +4111,28 @@ window.CATALOG_DEFAULT = {
   }
 
   /* ---------- render ---------- */
+  function scopedPartyId() {
+    var auth = window.AUTH;
+    if (!auth || !auth.partyId) return '';
+    var id = auth.partyId();
+    if (!id) return '';
+    return partyById(id) ? id : '';
+  }
+
   function render() {
     var root = document.getElementById('ledgerRoot');
     if (!root) return;
+    var scoped = scopedPartyId();
+    if (scoped) {
+      view.mode = 'party';
+      view.partyId = scoped;
+      view.form = null;
+    }
     root.innerHTML = view.mode === 'party' ? renderParty() : (view.tab === 'payments' ? renderPayments() : renderList());
     if (view.form === 'withdrawal') updateLineTotal();
   }
+
+  window.LEDGER_RELOAD = function () { data = load(); render(); };
 
   function updateLineTotal() {
     var select = document.querySelector('#ledgerRoot #wfModel');
@@ -4067,6 +4151,10 @@ window.CATALOG_DEFAULT = {
 
   /* ---------- actions ---------- */
   function handle(action, el) {
+    if (scopedPartyId() && ['new-party', 'save-party', 'new-withdrawal', 'new-payment', 'edit-party', 'del-party', 'del-entry', 'save-withdrawal', 'save-payment'].indexOf(action) !== -1) {
+      API.showToast('الحساب ده بيشوف مسحوباته بس — التعديل من الحساب الرئيسي.');
+      return;
+    }
     if (action === 'tab-parties') { view.tab = 'parties'; view.mode = 'list'; view.form = null; render(); return; }
     if (action === 'tab-payments') { view.tab = 'payments'; view.mode = 'list'; view.form = null; render(); return; }
     if (action === 'new-party') { view.mode = 'list'; view.tab = 'parties'; view.form = 'party'; render(); focusFirst('pfName'); return; }
