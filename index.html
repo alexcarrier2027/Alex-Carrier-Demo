@@ -411,31 +411,33 @@ main { padding: 18px 0 40px; }
 #hubPanel .hub-body { flex: 1 1 auto; overflow-y: auto; width: 100%; }
 #hubPanel .backup-box { width: 100%; margin: 4px auto 18px; }
 
-/* laptop / desktop: a small centred panel, a bit above the middle */
+/* laptop / desktop: a big centred panel that fills most of the window */
 @media (min-width: 760px) {
-  #hubPanel, #adminPanel, #ledgerPanel, #stockPanel, #accountsPanel { align-items: center; padding-bottom: 8vh; }
+  #hubPanel, #adminPanel, #ledgerPanel, #stockPanel, #accountsPanel { align-items: center; }
   #hubPanel .modal-card, #adminPanel .modal-card, #ledgerPanel .modal-card,
   #stockPanel .modal-card, #accountsPanel .modal-card {
-    width: min(860px, 94vw); max-width: 860px; height: auto;
-    max-height: clamp(300px, 46vh, 540px);
-    border-radius: 22px; overflow-y: auto; display: block;
+    width: min(1400px, 94vw); max-width: 1400px;
+    height: 88vh; max-height: 88vh;
+    border-radius: 22px; overflow: hidden;
+    display: flex; flex-direction: column;
   }
   #hubPanel .admin-body, #adminPanel .admin-body, #ledgerPanel .admin-body,
   #stockPanel .admin-body, #accountsPanel .admin-body,
-  #hubPanel .hub-body { flex: 0 0 auto; overflow: visible; }
-  #hubPanel .hub-body { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 6px; padding: 8px 18px 10px; }
-  #hubPanel .hub-account { padding: 6px 18px 0; }
-  #hubPanel .hub-btn { padding: 8px 10px; }
-  #hubPanel .hub-btn strong { font-size: 13.5px; }
-  #hubPanel .hub-btn small { font-size: 11.5px; }
-  #hubPanel .backup-box { display: flex; align-items: center; gap: 10px; margin: 0 18px 12px; padding: 8px 12px; }
-  #hubPanel .backup-note { margin: 0; flex: 1 1 auto; font-size: 11px; }
+  #hubPanel .hub-body { flex: 1 1 auto; overflow-y: auto; }
+  #hubPanel .hub-body { display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 12px; padding: 12px 20px; }
+  #hubPanel .hub-btn { padding: 16px 14px; }
+  #hubPanel .hub-account { padding: 10px 20px 0; }
+  #hubPanel .backup-box { display: flex; align-items: center; gap: 10px; margin: 0 20px 14px; padding: 10px 14px; }
+  #hubPanel .backup-note { margin: 0; flex: 1 1 auto; font-size: 11.5px; }
   #hubPanel .backup-actions { flex: 0 0 auto; flex-wrap: nowrap; }
   /* title and the section strip on one row */
   #hubPanel .admin-head, #adminPanel .admin-head, #ledgerPanel .admin-head,
-  #stockPanel .admin-head, #accountsPanel .admin-head { padding: 10px 18px; flex-wrap: nowrap; }
+  #stockPanel .admin-head, #accountsPanel .admin-head { padding: 12px 20px; flex-wrap: nowrap; }
   #hubPanel .admin-nav, #adminPanel .admin-nav, #ledgerPanel .admin-nav,
   #stockPanel .admin-nav, #accountsPanel .admin-nav { order: 2; flex: 0 1 auto; margin: 0; }
+}
+@media (min-width: 1100px) {
+  #hubPanel .hub-body { grid-template-columns: repeat(4, 1fr); }
 }
 #importPanel { align-items: center; }
 #importPanel .modal-card { border-radius: 22px; max-height: 88vh; }
@@ -1002,6 +1004,12 @@ th.col-product { text-align: center; }
 .acc-summary { display: block; margin-top: 6px; font-size: 11.5px; font-weight: 900; color: var(--brand-dark); }
 
 /* ledger tabs + payments */
+.wf-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 0 10px; background: #eef4fb; border-radius: 12px; padding: 4px; }
+.wf-mode-btn {
+  font: inherit; font-size: 12.5px; font-weight: 900; color: var(--muted); background: none; border: 0;
+  border-radius: 9px; padding: 9px 6px; cursor: pointer;
+}
+.wf-mode-btn.active { background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
 .ledger-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 0 12px; background: #eef4fb; border-radius: 12px; padding: 4px; }
 .ledger-tab {
   font: inherit; font-size: 13px; font-weight: 900; color: var(--muted); background: none; border: 0;
@@ -3785,7 +3793,7 @@ window.CATALOG_DEFAULT = {
 
   var data = load();
   var view = { mode: 'list', partyId: null, form: null, search: '', tab: 'parties' };
-  var wfFilter = { query: '', brand: '', hp: '' };
+  var wfFilter = { query: '', brand: '', hp: '', mode: 'stock' };
 
   /* ---------- storage ---------- */
   function load() {
@@ -3890,7 +3898,11 @@ window.CATALOG_DEFAULT = {
     return out;
   }
 
-  function modelOptions(selected, list) {
+  function hpLabel(product) {
+    return window.DEMO_CATALOG && window.DEMO_CATALOG.hpLabel ? window.DEMO_CATALOG.hpLabel(product.hp) : product.hp;
+  }
+
+  function modelOptions(selected, list, labeler) {
     var products = list && list.length ? list : (list ? [] : API.products());
     var groups = {};
     products.forEach(function (product) {
@@ -3900,20 +3912,46 @@ window.CATALOG_DEFAULT = {
     });
     return Object.keys(groups).map(function (brand) {
       return '<optgroup label="' + esc(brand) + '">' + groups[brand].map(function (product) {
-        var label = product.line + ' — ' + product.model + ' (' + (window.DEMO_CATALOG && window.DEMO_CATALOG.hpLabel ? window.DEMO_CATALOG.hpLabel(product.hp) : product.hp) + ' حصان)';
+        var label = labeler ? labeler(product) : (product.line + ' — ' + product.model + ' (' + hpLabel(product) + ' حصان)');
         return '<option value="' + esc(product.model) + '"' + (selected === product.model ? ' selected' : '') + '>' +
           esc(label) + '</option>';
       }).join('') + '</optgroup>';
     }).join('');
   }
 
+  /* ---------- المخزن: قايمة الأجهزة اللي عنده فعلًا ---------- */
+  function stockItems() {
+    return window.STOCK && window.STOCK.items ? window.STOCK.items() : [];
+  }
+
+  function stockItem(model) {
+    var list = stockItems();
+    for (var i = 0; i < list.length; i++) if (list[i].model === model) return list[i];
+    return null;
+  }
+
+  /* الكمية متظهرش لأي حساب مش رئيسي */
+  function qtyVisible() {
+    return !window.AUTH || !window.AUTH.isMain || window.AUTH.isMain();
+  }
+
+  function stockLabel(product) {
+    var item = stockItem(product.model);
+    var label = product.line + ' — ' + product.model + ' (' + hpLabel(product) + ' حصان)';
+    var status = item && window.STOCK && window.STOCK.statusLabel ? window.STOCK.statusLabel(item.statusId) : '';
+    if (status) label += ' · ' + status;
+    if (item && qtyVisible()) label += ' · ' + Number(item.qty || 0) + ' وحدة';
+    return label;
+  }
+
   function wfProducts() {
     var query = wfFilter.query.trim().toLowerCase();
     return API.products().filter(function (product) {
+      if (wfFilter.mode === 'stock' && !stockItem(product.model)) return false;
       if (wfFilter.brand && product.brand !== wfFilter.brand) return false;
       if (wfFilter.hp && String(product.hp) !== wfFilter.hp) return false;
       if (!query) return true;
-      var hpText = window.DEMO_CATALOG && window.DEMO_CATALOG.hpLabel ? window.DEMO_CATALOG.hpLabel(product.hp) : product.hp;
+      var hpText = hpLabel(product);
       return (product.line + ' ' + product.model + ' ' + product.brand + ' ' + hpText + ' ' + product.btu)
         .toLowerCase().indexOf(query) !== -1;
     });
@@ -3945,7 +3983,9 @@ window.CATALOG_DEFAULT = {
     if (!select) return;
     var current = select.value;
     var keep = list.some(function (product) { return product.model === current; }) ? current : (list.length ? list[0].model : '');
-    select.innerHTML = list.length ? modelOptions(keep, list) : '<option value="">مفيش موديل مطابق</option>';
+    select.innerHTML = list.length
+      ? modelOptions(keep, list, wfFilter.mode === 'stock' ? stockLabel : null)
+      : '<option value="">' + (wfFilter.mode === 'stock' ? 'مفيش جهاز في المخزن مطابق' : 'مفيش موديل مطابق') + '</option>';
     var count = document.querySelector('#ledgerRoot #wfCount');
     if (count) count.textContent = list.length + ' موديل مطابق';
     updateLineTotal();
@@ -4186,14 +4226,29 @@ window.CATALOG_DEFAULT = {
     var list = wfProducts();
     var first = list[0];
     var opts = wfOptions();
+    var stockMode = wfFilter.mode === 'stock';
+    var emptyStock = stockMode && !stockItems().length;
+    var countText = list.length + (stockMode ? ' جهاز في المخزن' : ' موديل مطابق');
+    var emptyOption = '<option value="">' + (stockMode ? 'مفيش جهاز في المخزن مطابق' : 'مفيش موديل مطابق') + '</option>';
     return '<div class="ledger-form">' +
       '<h4>مسحوبة جديدة</h4>' +
+      '<div class="wf-mode">' +
+        '<button type="button" class="wf-mode-btn' + (stockMode ? ' active' : '') + '" data-action="wf-mode" data-mode="stock">من المخزن</button>' +
+        '<button type="button" class="wf-mode-btn' + (stockMode ? '' : ' active') + '" data-action="wf-mode" data-mode="catalog">جهاز مش في المخزن</button>' +
+      '</div>' +
+      '<p class="hint">' + (emptyStock
+        ? 'المخزن فاضي دلوقتي — اضغط «جهاز مش في المخزن» تختار من الكتالوج.'
+        : (stockMode
+          ? 'القايمة دي الأجهزة اللي عندك في المخزن بس.'
+          : 'بتختار من كل الكتالوج — ولو الموديل مش موجود في القايمة اكتبه في الخانة اللي تحت.')) + '</p>' +
       '<div class="form-grid">' +
         '<label class="span2">ابحث بالموديل أو الاسم<input type="search" id="wfSearch" autocomplete="off" placeholder="مثال KH أو XCOOL" value="' + esc(wfFilter.query) + '"></label>' +
         '<label>الماركة<select id="wfBrand"><option value="">كل الماركات</option>' + opts.brands + '</select></label>' +
         '<label>القدرة<select id="wfHp"><option value="">كل القدرات</option>' + opts.hps + '</select></label>' +
-        '<label class="span2">الموديل<select id="wfModel">' + (list.length ? modelOptions(first.model, list) : '<option value="">مفيش موديل مطابق</option>') + '</select>' +
-          '<span id="wfCount" class="wf-count">' + list.length + ' موديل مطابق</span></label>' +
+        '<label class="span2">' + (stockMode ? 'الجهاز' : 'الموديل') + '<select id="wfModel">' +
+          (list.length ? modelOptions(first.model, list, stockMode ? stockLabel : null) : emptyOption) + '</select>' +
+          '<span id="wfCount" class="wf-count">' + countText + '</span></label>' +
+        (stockMode ? '' : '<label class="span2">أو اكتب موديل مش في القايمة<input type="text" id="wfCustom" autocomplete="off" dir="ltr" placeholder="اكتب موديل الجهاز"></label>') +
         '<label>الكمية<input type="number" id="wfQty" min="1" step="1" value="1" inputmode="numeric"></label>' +
         '<label>الخصم %<input type="number" id="wfDiscount" min="0" max="90" step="1" value="0" inputmode="numeric"></label>' +
         '<label>التاريخ<input type="date" id="wfDate" value="' + today() + '"></label>' +
@@ -4242,6 +4297,10 @@ window.CATALOG_DEFAULT = {
     }
     root.innerHTML = view.mode === 'party' ? renderParty() : (view.tab === 'payments' ? renderPayments() : renderList());
     if (view.form === 'withdrawal') updateLineTotal();
+    if (view.form) {
+      var formEl = root.querySelector('.ledger-form');
+      if (formEl && formEl.scrollIntoView) formEl.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   window.LEDGER_RELOAD = function () { data = load(); render(); };
@@ -4252,13 +4311,16 @@ window.CATALOG_DEFAULT = {
     var discInput = document.querySelector('#ledgerRoot #wfDiscount');
     var out = document.querySelector('#ledgerRoot #wfTotal');
     if (!select || !qtyInput || !discInput || !out) return;
-    var product = productByModel(select.value);
+    var customField = document.querySelector('#ledgerRoot #wfCustom');
+    var custom = customField ? String(customField.value || '').trim() : '';
+    var model = custom || select.value;
+    var product = productByModel(model);
     var qty = Math.max(1, Number(qtyInput.value || 1));
     var disc = Math.min(90, Math.max(0, Number(discInput.value || 0)));
     var unit = product ? product.price : 0;
     var total = Math.round(unit * (100 - disc) / 100) * qty;
     out.textContent = money(total) + ' ' + (API.config().currency || 'ج.م') +
-      (product ? ' (' + money(unit) + ' × ' + qty + ')' : '');
+      (product ? ' (' + money(unit) + ' × ' + qty + ')' : (model ? ' (الموديل ده مش في قايمة الأسعار)' : ''));
   }
 
   /* ---------- actions ---------- */
@@ -4276,8 +4338,9 @@ window.CATALOG_DEFAULT = {
       view.mode = 'party'; view.partyId = el.dataset.id; view.form = null; render(); return;
     }
     if (action === 'edit-party') { view.form = 'edit-party'; render(); return; }
-    if (action === 'new-withdrawal') { view.form = 'withdrawal'; wfFilter = { query: '', brand: '', hp: '' }; render(); return; }
+    if (action === 'new-withdrawal') { view.form = 'withdrawal'; wfFilter = { query: '', brand: '', hp: '', mode: 'stock' }; render(); return; }
     if (action === 'new-payment') { view.form = 'payment'; render(); focusFirst('pfAmount'); return; }
+    if (action === 'wf-mode') { wfFilter.mode = el.dataset.mode; view.form = 'withdrawal'; render(); return; }
 
     if (action === 'save-party') {
       var name = (document.querySelector('#ledgerRoot #lgPartyName').value || '').trim();
@@ -4304,18 +4367,20 @@ window.CATALOG_DEFAULT = {
     }
 
     if (action === 'save-withdrawal') {
-      var model = document.querySelector('#ledgerRoot #wfModel').value;
+      var customField = document.querySelector('#ledgerRoot #wfCustom');
+      var custom = customField ? String(customField.value || '').trim() : '';
+      var model = custom || document.querySelector('#ledgerRoot #wfModel').value;
       var product = productByModel(model);
       var qty = Math.round(Number(document.querySelector('#ledgerRoot #wfQty').value || 0));
       var discount = Math.round(Number(document.querySelector('#ledgerRoot #wfDiscount').value || 0));
       var date = document.querySelector('#ledgerRoot #wfDate').value || today();
       var note = (document.querySelector('#ledgerRoot #wfNote').value || '').trim();
-      if (!product) { API.showToast('اختار الموديل.'); return; }
+      if (!model) { API.showToast('اختار الجهاز.'); return; }
       if (!qty || qty < 1) { API.showToast('الكمية لازم تكون 1 أو أكتر.'); return; }
       if (discount < 0 || discount > 90) { API.showToast('الخصم من 0 إلى 90.'); return; }
       data.entries.push({
         id: uid('entry'), partyId: view.partyId, type: 'withdrawal', date: date,
-        model: model, qty: qty, unitPrice: product.price, discount: discount,
+        model: model, qty: qty, unitPrice: product ? product.price : 0, discount: discount,
         note: note, createdAt: Date.now()
       });
       if (window.STOCK && window.STOCK.adjust) {
@@ -4393,7 +4458,7 @@ window.CATALOG_DEFAULT = {
       refreshModelSelect();
       return;
     }
-    if (event.target.id === 'wfQty' || event.target.id === 'wfDiscount' || event.target.id === 'wfModel') updateLineTotal();
+    if (event.target.id === 'wfQty' || event.target.id === 'wfDiscount' || event.target.id === 'wfModel' || event.target.id === 'wfCustom') updateLineTotal();
   });
 
   document.addEventListener('change', function (event) {
