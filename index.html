@@ -174,7 +174,7 @@ body.modal-open { overflow: hidden; }
   width: 100%; font: inherit; font-size: 14px;
   padding: 14px 16px;
   padding-inline-start: 44px;
-  border-radius: 14px; border: 1px solid #cfe0f2; background: #fff; color: #0f172a;
+  border-radius: 16px; border: 1px solid #e2e8f0; background: #fff; color: #0f172a;
   box-shadow: 0 10px 24px rgba(13, 60, 110, .08);
 }
 .hero-search input:focus {
@@ -205,6 +205,64 @@ body.modal-open { overflow: hidden; }
     font-size: 9.5px; font-weight: 900; letter-spacing: 2.4px; color: #a4b8cc;
   }
 }
+
+/* ---------- catalog controls ---------- */
+.brand-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.chip {
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  padding: 11px 18px;
+  min-height: 44px;
+  border-radius: 14px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #1e293b;
+  cursor: pointer;
+}
+.chip:active { transform: translateY(1px); }
+.chip.active {
+  background: #0369a1;
+  border-color: #0369a1;
+  color: #fff;
+  box-shadow: 0 3px 12px rgba(3, 105, 161, .14);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 16px 0 12px;
+}
+.filters label { display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; font-weight: 800; color: var(--muted); }
+.filters select {
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #1e293b;
+  padding: 12px 16px;
+  min-height: 46px;
+  min-width: 168px;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  cursor: pointer;
+}
+.filters select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(13, 133, 230, .15); }
+.filters .ghost-btn {
+  font-size: 13.5px;
+  font-weight: 800;
+  min-height: 46px;
+  padding: 12px 18px;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #1e293b;
+}
+
+.result-count { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); font-weight: 700; }
 
 /* ---------- grid ---------- */
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -1032,7 +1090,7 @@ th.col-product { text-align: center; }
   <div class="container hero-inner">
     <div class="hero-copy">
       <p class="hero-eyebrow">كتالوج الأسعار · 2027</p>
-      <h1>تكييفات <span class="hero-word">كاريير</span> و<span class="hero-word">ميديا</span><br>بأسعار المستهلك المعتمدة</h1>
+      <h1>تكييفات <span class="hero-word">كاريير</span> و<span class="hero-word">ميديا</span> من الوكيل الحصري بأسعار المستهلك المعتمدة</h1>
       <p class="hero-text">اختار القدرة والتشغيل اللي يناسبك، وشوف السعر النهائي لكل موديل، واطلبه على واتساب على طول.</p>
       <div class="hero-search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
