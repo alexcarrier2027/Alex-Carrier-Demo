@@ -428,6 +428,19 @@ main { padding: 18px 0 40px; }
 .admin-nav-btn.active { background: var(--brand); border-color: var(--brand); color: #fff; }
 .admin-nav-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 
+/* backup / restore */
+.backup-box { margin: 4px 16px 18px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 14px; background: #f8fafc; }
+.backup-note { margin: 0 0 10px; font-size: 11.5px; line-height: 1.6; color: var(--muted); }
+.backup-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.import-card { max-width: 520px; }
+.import-card .admin-body label { display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; font-weight: 800; color: var(--muted); margin-top: 10px; }
+.import-card textarea {
+  font: inherit; font-size: 12px; font-family: ui-monospace, monospace; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 11px; background: #fff; color: #0f172a; width: 100%; resize: vertical;
+}
+.import-actions { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+.import-actions .primary-btn { flex: 1 1 140px; }
+
 .admin-body { padding: 14px 16px 20px; }
 .admin-body h3 { margin: 0 0 8px; font-size: 14px; font-weight: 900; }
 .admin-settings, .admin-prices { margin-bottom: 16px; }
@@ -1080,6 +1093,13 @@ th.col-product { text-align: center; }
         <small>إنشاء حساب وصلاحياته: المخزن، المسحوبات، إدارة الأسعار</small>
       </button>
     </div>
+    <div class="backup-box" id="backupBox" hidden>
+      <p class="backup-note">«تصدير البيانات» بيطلع ملف فيه نسخة من كل حاجة عندك — المنتجات والأسعار والمخزن والمسحوبات والحسابات. احتفظ بيه: بترجّع بيه بياناتك على أي جهاز.</p>
+      <div class="backup-actions">
+        <button type="button" id="exportData" class="ghost-btn small">تصدير البيانات</button>
+        <button type="button" id="importData" class="ghost-btn small">استيراد البيانات</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1248,6 +1268,28 @@ th.col-product { text-align: center; }
       <button type="button" class="modal-close" data-close="ledger" aria-label="إغلاق">✕</button>
     </div>
     <div class="admin-body"><div id="ledgerRoot"></div></div>
+  </div>
+</div>
+
+<div id="importPanel" class="modal" hidden>
+  <div class="modal-backdrop" id="importBackdrop"></div>
+  <div class="modal-card import-card" role="dialog" aria-modal="true" aria-labelledby="importTitle">
+    <div class="admin-head">
+      <h2 id="importTitle">استيراد البيانات</h2>
+      <button type="button" class="modal-close" id="importClose" aria-label="إغلاق">✕</button>
+    </div>
+    <div class="admin-body">
+      <p class="hint">الصق نص النسخة الاحتياطية هنا، أو اختار الملف اللي صدّرته قبل كده. الاستيراد بيستبدل اللي عندك دلوقتي باللي في النسخة.</p>
+      <label>نص النسخة الاحتياطية
+        <textarea id="importText" rows="6" dir="ltr" autocomplete="off" spellcheck="false" placeholder='{"app":"alex-carrier-catalog", ...}'></textarea>
+      </label>
+      <div class="import-actions">
+        <button type="button" id="importPickFile" class="ghost-btn small">اختيار ملف</button>
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
+        <button type="button" id="importRun" class="primary-btn">استيراد</button>
+      </div>
+      <p id="importError" class="login-error" hidden></p>
+    </div>
   </div>
 </div>
 
@@ -2264,6 +2306,7 @@ window.CATALOG_DEFAULT = {
     document.body.classList.add('modal-open');
     refreshAdminNav();
     setActiveNav('');
+    if (window.DEMO_SYNC_BACKUP) window.DEMO_SYNC_BACKUP();
   }
 
   window.DEMO_OPEN_HUB = openHub;
@@ -3007,7 +3050,7 @@ window.CATALOG_DEFAULT = {
     return parts[2] + '/' + parts[1] + '/' + parts[0];
   }
 
-  /* حركة الصنف: إضافة دخلت ولا مسحوبة خرجت، بالتاريخ */
+  /* حركة المنتج: إضافة دخلت ولا مسحوبة خرجت، بالتاريخ */
   function addLog(model, type, qty, note, date) {
     var amount = Math.abs(Number(qty || 0));
     if (!amount) return;
@@ -3158,16 +3201,16 @@ window.CATALOG_DEFAULT = {
       '</li>';
     }).join('');
     return '<div class="stock-log">' +
-      '<div class="mv-head"><strong>حركة الصنف</strong>' +
+      '<div class="mv-head"><strong>حركة المنتج</strong>' +
         '<span class="mv-totals">دخل ' + inTotal + ' · خرج ' + outTotal + '</span></div>' +
-      (rows ? '<ul class="mv-list">' + rows + '</ul>' : '<p class="hint">مفيش حركة على الصنف ده لسه.</p>') +
+      (rows ? '<ul class="mv-list">' + rows + '</ul>' : '<p class="hint">مفيش حركة على المنتج ده لسه.</p>') +
       (list.length > 8 ? '<p class="hint">آخر 8 حركات من ' + list.length + '.</p>' : '') +
     '</div>';
   }
 
   function renderItems() {
     if (!data.items.length) {
-      return '<div class="stock-empty">المخزن فاضي. اضغط «إضافة صنف للمخزن» وسجل الأجهزة اللي عندك.</div>';
+      return '<div class="stock-empty">المخزن فاضي. اضغط «إضافة منتج» وسجل الأجهزة اللي عندك.</div>';
     }
     if (!fullAdmin()) {
       return '<p class="hint">بصفتك حساب مخزن: بتشوف حالة التوفير بس — الكمية متظهرش.</p>' +
@@ -3227,7 +3270,7 @@ window.CATALOG_DEFAULT = {
       return '<option value="' + esc(status.id) + '">' + esc(status.label) + '</option>';
     }).join('');
     return '<div class="ledger-form stock-form">' +
-      '<h4>صنف جديد في المخزن</h4>' +
+      '<h4>منتج جديد في المخزن</h4>' +
       '<div class="form-grid">' +
         '<label class="span2">ابحث بالموديل أو الاسم<input type="search" id="sfSearch" autocomplete="off" placeholder="مثال KH أو XCOOL" value="' + esc(view.filter.query) + '"></label>' +
         '<label>الماركة<select id="sfBrand"><option value="">كل الماركات</option>' + opts.brands + '</select></label>' +
@@ -3274,12 +3317,12 @@ window.CATALOG_DEFAULT = {
     if (!data.items.length) {
       return '<section class="stock-section">' +
         '<h4>عرض المخزن للجهات</h4>' +
-        '<p class="hint">ضيف أصناف للمخزن الأول، وبعدها تحدد لكل جهة اللي تشوفه.</p>' +
+        '<p class="hint">ضيف منتجات للمخزن الأول، وبعدها تحدد لكل جهة اللي تشوفه.</p>' +
       '</section>';
     }
     return '<section class="stock-section">' +
       '<h4>عرض المخزن للجهات</h4>' +
-      '<p class="hint">اختار لكل جهة الأصناف اللي تشوفها. الجهة بتشوف حالة التوفير بس — الكمية متظهرش.</p>' +
+      '<p class="hint">اختار لكل جهة المنتجات اللي تشوفها. الجهة بتشوف حالة التوفير بس — الكمية متظهرش.</p>' +
       list.map(function (party) {
         var shared = data.shares[party.id] || [];
         if (!partyPerms(party).stock) {
@@ -3330,7 +3373,7 @@ window.CATALOG_DEFAULT = {
               '<small dir="ltr" class="preview-code">' + esc(info.code) + '</small>' +
             '</div>';
           }).join('') + '</div>'
-        : '<div class="stock-empty">الجهة دي مش مفعّللها أي صنف من المخزن.</div>');
+        : '<div class="stock-empty">الجهة دي مش مفعّللها أي منتج من المخزن.</div>');
   }
 
   function render() {
@@ -3347,7 +3390,7 @@ window.CATALOG_DEFAULT = {
     root.innerHTML =
       '<div class="stock-top">' +
         '<p class="stock-sub">الكميات اللي عندك فعلًا، وحالة التوفير بكلامك.</p>' +
-        '<button type="button" class="primary-btn" data-saction="new-item">+ إضافة صنف للمخزن</button>' +
+        '<button type="button" class="primary-btn" data-saction="new-item">+ إضافة منتج</button>' +
       '</div>' +
       (view.form ? itemForm() : '') +
       renderItems() +
@@ -3392,7 +3435,7 @@ window.CATALOG_DEFAULT = {
       save();
       view.form = false;
       render();
-      API.showToast('تم حفظ الصنف في المخزن.');
+      API.showToast('تم حفظ المنتج في المخزن.');
       return;
     }
 
@@ -3409,7 +3452,7 @@ window.CATALOG_DEFAULT = {
 
     if (action === 'del-item') {
       var model = el.dataset.model;
-      if (!confirm('تشيل الصنف ده من المخزن؟')) return;
+      if (!confirm('تشيل المنتج ده من المخزن؟')) return;
       data.items = data.items.filter(function (item) { return item.model !== model; });
       data.log = data.log.filter(function (entry) { return entry.model !== model; });
       Object.keys(data.shares).forEach(function (partyId) {
@@ -4162,6 +4205,175 @@ window.CATALOG_DEFAULT = {
 
   window.renderLedger = render;
   window.ledgerReload = function () { data = load(); render(); };
+})();
+
+</script>
+<script>
+(function () {
+  var KEYS = ['demo_catalog_v1', 'demo_stock_v1', 'demo_ledger_v1', 'demo_accounts_v1'];
+  var APP = 'alex-carrier-catalog';
+
+  function toast(text) {
+    if (window.DEMO_CATALOG && window.DEMO_CATALOG.showToast) window.DEMO_CATALOG.showToast(text);
+  }
+
+  function readAll() {
+    var payload = { app: APP, version: 1, exportedAt: new Date().toISOString(), data: {} };
+    KEYS.forEach(function (key) {
+      var raw = null;
+      try { raw = localStorage.getItem(key); } catch (error) { raw = null; }
+      if (raw === null) return;
+      try { payload.data[key] = JSON.parse(raw); } catch (error) { /* skip unreadable */ }
+    });
+    return payload;
+  }
+
+  function stamp() {
+    var d = new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
+  }
+
+  function exportData() {
+    var payload = readAll();
+    var text = JSON.stringify(payload, null, 2);
+    var blob = new Blob([text], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = 'alex-carrier-backup-' + stamp() + '.json';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+    toast('اتصدّرت النسخة الاحتياطية.');
+  }
+
+  function parsePayload(text) {
+    var parsed = JSON.parse(text);
+    var data = parsed && parsed.data ? parsed.data : parsed;
+    var out = {};
+    var found = 0;
+    if (!data || typeof data !== 'object') throw new Error('الصيغة مش مفهومة.');
+    KEYS.forEach(function (key) {
+      var value = data[key];
+      if (value && typeof value === 'object') { out[key] = value; found++; }
+      else if (typeof value === 'string') {
+        try { out[key] = JSON.parse(value); found++; } catch (error) { /* not this shape */ }
+      }
+    });
+    if (!found) throw new Error('الملف مش نسخة احتياطية من الكتالوج.');
+    return out;
+  }
+
+  function importText(text) {
+    var error = document.getElementById('importError');
+    if (error) error.hidden = true;
+    var data;
+    try {
+      data = parsePayload(text);
+    } catch (failure) {
+      if (error) {
+        error.textContent = failure.message && failure.message.indexOf('{') === -1
+          ? failure.message
+          : 'النص مش صالح. اتأكد إنك لصقت النسخة كاملة.';
+        error.hidden = false;
+      }
+      return;
+    }
+    var keys = Object.keys(data);
+    if (!window.confirm('الاستيراد هيستبدل البيانات اللي عندك دلوقتي. تكمل؟')) return;
+    try {
+      keys.forEach(function (key) { localStorage.setItem(key, JSON.stringify(data[key])); });
+    } catch (failure) {
+      if (error) {
+        error.textContent = 'المتصفح رفض الحفظ — المساحة ممتلئة.';
+        error.hidden = false;
+      }
+      return;
+    }
+    location.reload();
+  }
+
+  function openImport() {
+    var panel = document.getElementById('importPanel');
+    if (!panel) return;
+    document.getElementById('importText').value = '';
+    document.getElementById('importFile').value = '';
+    var error = document.getElementById('importError');
+    if (error) error.hidden = true;
+    panel.hidden = false;
+    document.body.classList.add('modal-open');
+    setTimeout(function () {
+      var box = document.getElementById('importText');
+      if (box) box.focus();
+    }, 60);
+  }
+
+  function closeImport() {
+    var panel = document.getElementById('importPanel');
+    if (!panel) return;
+    panel.hidden = true;
+    if (!document.querySelector('.modal:not([hidden])')) document.body.classList.remove('modal-open');
+  }
+
+  function syncBackupBox() {
+    var box = document.getElementById('backupBox');
+    if (!box) return;
+    var auth = window.AUTH;
+    box.hidden = !(auth && auth.isMain());
+  }
+
+  window.DEMO_SYNC_BACKUP = syncBackupBox;
+  window.DEMO_EXPORT_DATA = exportData;
+
+  function bind() {
+    var exportBtn = document.getElementById('exportData');
+    if (exportBtn) exportBtn.addEventListener('click', exportData);
+
+    var importBtn = document.getElementById('importData');
+    if (importBtn) importBtn.addEventListener('click', openImport);
+
+    var closeBtn = document.getElementById('importClose');
+    if (closeBtn) closeBtn.addEventListener('click', closeImport);
+
+    var backdrop = document.getElementById('importBackdrop');
+    if (backdrop) backdrop.addEventListener('click', closeImport);
+
+    var pick = document.getElementById('importPickFile');
+    var file = document.getElementById('importFile');
+    if (pick && file) {
+      pick.addEventListener('click', function () { file.click(); });
+      file.addEventListener('change', function () {
+        var chosen = file.files && file.files[0];
+        if (!chosen) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          var box = document.getElementById('importText');
+          if (box) box.value = String(reader.result || '');
+        };
+        reader.readAsText(chosen);
+      });
+    }
+
+    var run = document.getElementById('importRun');
+    if (run) run.addEventListener('click', function () {
+      var box = document.getElementById('importText');
+      importText(box ? box.value : '');
+    });
+
+    var hubBtn = document.getElementById('openHub');
+    if (hubBtn) hubBtn.addEventListener('click', function () { setTimeout(syncBackupBox, 0); });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape') return;
+      var panel = document.getElementById('importPanel');
+      if (panel && !panel.hidden) closeImport();
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
 })();
 
 </script>
