@@ -2605,7 +2605,12 @@ window.CATALOG_DEFAULT = {
             toast(res.code === 'exists' ? 'الحساب موجود على السيرفر بالفعل.' : 'اتحفظ هنا بس، والسيرفر مش متاح دلوقتي.');
             return;
           }
-          window.CLOUD.loadDirectory().then(function () { location.reload(); });
+          window.CLOUD.loadDirectory().then(function () {
+            var fresh = accountsFromCloud();
+            if (fresh && fresh.length) { data.accounts = fresh; save(); }
+            render();
+            toast('الحساب اتحفظ وطلع على كل الأجهزة.');
+          });
         });
       }
       return;
